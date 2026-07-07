@@ -1,0 +1,10 @@
+# Raw art source sheets — not needed to run the game (processed art lives in assets/)
+art-sources.zip
+assets/sheets/
+
+# Local tooling / editor / OS cruft
+.claude/
+Thumbs.db
+.DS_Store
+*.tmp
+*.log
