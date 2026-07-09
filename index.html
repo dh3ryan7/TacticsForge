@@ -281,7 +281,7 @@
       <h1>TACTICS<span style="color:#39c5bb">FORGE</span></h1>
       <div class="sub">Embers of Valden</div>
       <div class="menu" id="titleMenu"></div>
-      <div class="foot">Mouse or keyboard · single offline file &nbsp;•&nbsp; <b style="color:#7fa8d8">build v2.9.5 — class badges enlarged to fill their box</b></div>
+      <div class="foot">Mouse or keyboard · single offline file &nbsp;•&nbsp; <b style="color:#7fa8d8">build v2.11.1 — story-lean loadouts in normal mode</b></div>
     </div>
 
     <div id="modal"><div class="card"><h2 id="mTitle"></h2><div class="bd" id="mBody"></div>
@@ -331,7 +331,7 @@ function hits(rate){ if(rate>=100)return true; if(rate<=0)return false; const av
 
 /* -------- Web Audio SFX (no asset files) -------- */
 const SFX=(()=>{
-  let ac=null, master=null, on=true;
+  let ac=null, master=null, on=false;   // OFF by default; players opt in via Options (or a saved choice restores it)
   function ensure(){ if(ac)return; try{ ac=new (window.AudioContext||window.webkitAudioContext)(); master=ac.createGain(); master.gain.value=0.32; master.connect(ac.destination);}catch(e){on=false;} }
   function tone(freq,dur,type='square',vol=0.5,slideTo=null,delay=0){
     if(!on)return; ensure(); if(!ac)return;
@@ -399,6 +399,7 @@ const TERRAIN={
   'v':{name:'Village',c:{foot:1,horse:1,armor:1}, def:1,avo:10,heal:0,col:'#8a6a44',col2:'#9a7850'},
   'p':{name:'Pillar', c:{foot:1,horse:1,armor:1}, def:1,avo:20,heal:0,col:'#5e5e68',col2:'#6e6e78'},
   'b':{name:'Bridge', c:{foot:1,horse:1,armor:1}, def:0,avo:0,heal:0,col:'#9a8a6a',col2:'#a89878'},
+  'c':{name:'Chest',  c:{foot:1,horse:1,armor:1}, def:0,avo:0,heal:0,col:'#5e5648',col2:'#6a6252'},
   '~':{name:'Water',  c:{foot:INF,horse:INF,armor:INF}, def:0,avo:0,heal:0,col:'#2a4a78',col2:'#335a8c',liquid:true},
   '#':{name:'Wall',   c:{foot:INF,horse:INF,armor:INF}, def:0,avo:0,heal:0,wall:true,col:'#23262e',col2:'#2c303a'},
 };
@@ -493,6 +494,7 @@ const ITEMS={
   angelic_robe:{name:'Angelic Robe',kind:'boost',stat:'maxhp',amount:7,desc:'+7 Max HP.'},
   boots:{name:'Boots',kind:'boost',stat:'mov',amount:2,desc:'+2 Movement.'},
   door_key:{name:'Door Key',kind:'key',desc:'Opens a door.'},
+  chest_key:{name:'Chest Key',kind:'key',desc:'Opens one treasure chest.'},
 };
 function mkItem(id){ const b=ITEMS[id]; if(!b)return null; return Object.assign({id},b,{uses:b.uses||1}); }
 
@@ -1102,6 +1104,10 @@ function aiUnitAction(u){
     // attack whenever we can deal real damage (or kill) and it isn't pure suicide for nothing
     const pointlessSuicide = best.selfDeath && !best.kill && best.eDmg<6;
     if((best.kill || best.eDmg>=1) && !pointlessSuicide) return {type:'attack',unit:u,target:best.target,pos:best.pos,weaponIdx:best.weaponIdx};
+    // 0-damage / chip options only: committed attackers still swing (classic FE tank-baiting) —
+    // prefer a position that won't get them counter-killed, but commit either way. Bosses too.
+    if(active || beh==='boss'){ const alt=options.find(o=>!o.selfDeath)||best;
+      return {type:'attack',unit:u,target:alt.target,pos:alt.pos,weaponIdx:alt.weaponIdx}; }
   }
   // No attack chosen — movement
   if(beh==='boss') return {type:'wait',unit:u};
@@ -1177,13 +1183,91 @@ const PORTS={
 function charPort(id){ return ROSTER[id]?{name:ROSTER[id].name,port:ROSTER[id].port}:(PORTS[id]||{name:cap(id),port:null}); }
 
 /* Instantiate a roster recruit as a player unit. */
-function recruitUnit(id){ const t=ROSTER[id]; if(!t) return null; const u=makeUnit(t,'player'); u.templateId=id; if(u.isLord)u.items.forEach(it=>{if(it.personal)it.owner=u.uid;}); return u; }
+/* Story-mode loadouts (non-build): refugees don't march with an arsenal — signature weapon,
+   one backup, a vulnerary. Build mode keeps the full ROSTER kit for sandbox testing. */
+const LEAN_KIT={
+  lyra:['valden_blade','iron_sword','vulnerary'],
+  garrett:['iron_lance','javelin','vulnerary'],
+  kael:['iron_sword','killing_edge','vulnerary'],
+  senna:['iron_bow','vulnerary'],
+  elwyn:['heal','mend','vulnerary'],
+  tobin:['thunder','elfire','vulnerary'],
+  roland:['iron_sword','iron_lance','vulnerary'],
+  mira:['slim_sword','wo_dao','vulnerary'],
+  aria:['iron_lance','javelin','vulnerary'],
+  finn:['slim_sword','door_key','vulnerary'],
+  bryce:['iron_lance','javelin','vulnerary'],
+  dorian:['iron_axe','hand_axe','vulnerary'],
+};
+function applyStoryKit(u){
+  if(G.buildMode||!u||!u.templateId||!LEAN_KIT[u.templateId]) return u;
+  u.items=LEAN_KIT[u.templateId].map(id=>WEAPONS[id]?mkWeapon(id):mkItem(id)).filter(Boolean);
+  // guarantee wieldability (mirrors makeUnit) and re-equip
+  u.items.forEach(it=>{ const w=WEAPONS[it.id]; if(w && classOf(u.cls).weapons.includes(w.type)){ const need=RANK_EXP[w.rank]+1; if((u.wexp[w.type]||0)<need) u.wexp[w.type]=need; } });
+  equipBest(u);
+  return u;
+}
+/* Build mode: every character reaches level 10 on joining (silent level-ups via their real growths),
+   and carries their promotion seal (swapped in for the antitoxin slot) so promotion is instantly testable. */
+function applyBuildMode(u){ if(!G.buildMode||!u) return u;
+  while(u.level<10 && classOf(u.cls).tier===1) levelUp(u);
+  u.hp=u.maxhp;
+  if(classOf(u.cls).tier===1 && classOf(u.cls).promo){
+    const hasSeal=u.items.some(it=>ITEMS[it.id]&&ITEMS[it.id].kind==='promo'&&promoMatches(u,it));
+    if(!hasSeal){ const seal=mkItem(CX_SEAL[classOf(u.cls).promoTag]||'thief_band');
+      const ax=u.items.findIndex(it=>it.id==='antitoxin');
+      if(ax>=0) u.items[ax]=seal; else u.items.push(seal); }
+  }
+  return u; }
+function recruitUnit(id){ const t=ROSTER[id]; if(!t) return null; const u=makeUnit(t,'player'); u.templateId=id; applyStoryKit(u); if(u.isLord)u.items.forEach(it=>{if(it.personal)it.owner=u.uid;}); return applyBuildMode(u); }
 
 
 /* enemy generic builder */
 function E(cls,level,x,y,opt={}){ return Object.assign({cls,level,x,y,faction:'enemy',ai:opt.ai||{behavior:'aggressive'}},opt); }
 
 /* ---------- CHAPTER 1 ---------- */
+/* Prologue — Lyra & Garrett alone on the night road out of fallen Valden. Winning unlocks Ch.1. */
+const PROLOGUE={
+  id:'pr0', name:'Prologue — The Night Road', region:'King’s Road', isPrologue:true,
+  worldPos:{x:0.07,y:0.87},
+  objective:{type:'rout',desc:'Rout all enemies'},
+  intro:'Valden has fallen. On the night road south, a princess and a single knight flee the burning capital — and the king’s highway belongs to wolves now.',
+  map:{w:12,h:10,tiles:[
+    "############",
+    "#..f.._..f.#",
+    "#.f..h_....#",
+    "#...f._..f.#",
+    "#.....__...#",
+    "#..f..._.f.#",
+    "#....f._...#",
+    "#f....._..f#",
+    "#......_...#",
+    "############",
+  ]},
+  deploy:{tiles:[{x:7,y:8},{x:6,y:8}]},
+  forced:['lyra','garrett'],
+  hardExtra:E('brigand',3,9,3,{ai:{behavior:'aggressive'},items:['hand_axe']}),
+  enemies:[
+    E('brigand',4,5,2,{isBoss:true,name:'Vurst',items:['iron_axe','vulnerary'],ai:{behavior:'boss'},drop:'vulnerary'}),
+    E('brigand',1,3,3,{ai:{behavior:'guard'},items:['iron_axe']}),
+    E('brigand',2,8,5,{ai:{behavior:'aggressive'},items:['hand_axe']}),
+    E('archer',1,6,6,{ai:{behavior:'guard'},items:['iron_bow']}),
+    E('brigand',2,2,6,{ai:{behavior:'aggressive'},items:['iron_axe']}),
+  ],
+  greens:[], reinforcements:[],
+  pre:[
+    {sp:'garrett',side:'right',text:"Keep to the road, Princess. The capital burns behind us, but Varkas' coin travels faster — those torches ahead are brigands, and they will know your face."},
+    {sp:'lyra',side:'left',text:"Bandits on the king's road. One night, and this is what Valden has become?"},
+    {sp:'garrett',side:'right',text:"It is what Varkas has made it. Stay behind my shield. I bind them — you strike."},
+    {sp:'lyra',side:'left',text:"I am done running, Sir Garrett. Teach me to fight. Here. Now."},
+  ],
+  post:[
+    {sp:'lyra',side:'left',text:"It's done... my hands won't stop shaking."},
+    {sp:'garrett',side:'right',text:"They will steady, Princess. Every league south of here, they will steady."},
+    {narrate:'Word of the living princess travels faster than the two of them. On the road to the border, survivors find her banner — Kael the sellsword, Senna of the woods, Elwyn the healer, and young Tobin.'},
+    {sp:'lyra',side:'left',text:"Smoke to the east — a village is burning. Brookhollow. We ride."},
+  ],
+};
 const CH1={
   id:'ch1', idx:0, name:'The Raid on Brookhollow', region:'Brookhollow',
   worldPos:{x:0.18,y:0.74},
@@ -1206,7 +1290,7 @@ const CH1={
     "################",
   ]},
   deploy:{tiles:[{x:7,y:12},{x:6,y:12},{x:8,y:12},{x:5,y:12},{x:9,y:12},{x:10,y:12},{x:6,y:11},{x:9,y:11}]},
-  forced:['lyra','garrett'],
+  forced:['lyra','garrett'], joins:['kael','senna','elwyn','tobin'],
   hardExtra:E('brigand',3,7,7,{ai:{behavior:'aggressive'},items:['iron_axe']}),
   enemies:[
     E('brigand',5,7,2,{isBoss:true,name:'Garrok',templateId:'garrok',items:['killer_axe','vulnerary'],ranks:{axe:'C'},ai:{behavior:'boss'},drop:'steel_axe'}),
@@ -1317,6 +1401,12 @@ const R={
     else if(ch==='T'){ ctx.fillStyle='#3a2f55'; ctx.fillRect(px+9,py+12,TS-18,TS-18); ctx.fillStyle='#caa050'; ctx.fillRect(px+9,py+9,TS-18,4); ctx.beginPath(); ctx.arc(cx,py+10,4,0,6.28); ctx.fill(); }
     else if(ch==='v'){ ctx.fillStyle='#6a4a2a'; ctx.fillRect(px+9,cy,TS-18,12); ctx.fillStyle='#9a3b2b'; ctx.beginPath(); ctx.moveTo(px+7,cy); ctx.lineTo(cx,py+9); ctx.lineTo(px+TS-7,cy); ctx.closePath(); ctx.fill(); ctx.fillStyle='#3a2a1a'; ctx.fillRect(cx-2,cy+4,4,8); }
     else if(ch==='b'){ ctx.fillStyle='rgba(60,40,20,.5)'; for(let i=0;i<4;i++)ctx.fillRect(px+4,py+5+i*9,TS-8,3); }
+    else if(ch==='c'){ const open=B&&B.chests&&B.chests.some(t=>t.x===gx&&t.y===gy&&t.opened);
+      ctx.fillStyle='#6a4a26'; ctx.fillRect(px+9,cy-4,TS-18,12);                       // chest body
+      ctx.fillStyle=open?'#2a1e10':'#7a5830'; ctx.fillRect(px+9,cy-11,TS-18,8);        // lid (dark cavity when opened)
+      ctx.strokeStyle='#3a2a16'; ctx.lineWidth=1.5; ctx.strokeRect(px+9.5,cy-10.5,TS-19,18);
+      ctx.fillStyle=open?'#8a7a50':'#f2c14e'; ctx.fillRect(cx-2,cy-7,4,7);             // gold clasp (dulls when looted)
+      if(!open){ ctx.fillStyle='rgba(255,220,120,.28)'; ctx.fillRect(px+11,cy-9,TS-22,2); } }
     else if(ch==='p'){ ctx.fillStyle='#4a4a55'; ctx.fillRect(cx-5,py+6,10,TS-12); ctx.fillStyle='#6a6a78'; ctx.fillRect(cx-7,py+6,14,4); ctx.fillRect(cx-7,py+TS-10,14,4); }
     else if(ch==='#'){ ctx.fillStyle='#15171d'; ctx.fillRect(px+3,py+3,TS-6,TS-6); ctx.strokeStyle='#30343e'; ctx.lineWidth=1; ctx.strokeRect(px+3.5,py+3.5,TS-7,TS-7); ctx.beginPath(); ctx.moveTo(cx,py+3); ctx.lineTo(cx,py+TS-3); ctx.moveTo(px+3,cy); ctx.lineTo(px+TS-3,cy); ctx.stroke(); }
   },
@@ -1476,7 +1566,7 @@ function drawHair(x,cx,h,port){
 }
 function shade(hex,amt){ const c=hex.replace('#',''); let r=parseInt(c.substr(0,2),16),g=parseInt(c.substr(2,2),16),b=parseInt(c.substr(4,2),16); r=clamp(r+amt,0,255);g=clamp(g+amt,0,255);b=clamp(b+amt,0,255); return `rgb(${r|0},${g|0},${b|0})`; }
 /* ============================ SECTION 9A — BATTLE STATE / TURN LOOP ===================== */
-const G={ scene:'title', difficulty:'normal', casual:false, roster:[], convoy:[],
+const G={ scene:'title', difficulty:'normal', casual:false, buildMode:false, roster:[], convoy:[],
           chapterIdx:0, completed:[], seed:12345, version:1, turnTotal:0, deaths:[] };
 const CHAPTERS=[]; // filled by content sections
 
@@ -1538,7 +1628,8 @@ function buildBattle(chapter, deployed, silent){
       cursor:{x:0,y:0}, sel:null, reach:null, overlay:{}, objective:chapter.objective,
       pendingUndo:null, over:false, win:false, hideCursor:false,
       recruitedThisChapter:[], showThreat:!!G.showThreatDefault, pinned:new Set(),
-      reinfDone:{}, combatLog:[], logOpen:false };
+      reinfDone:{}, combatLog:[], logOpen:false,
+      chests:(chapter.chests||[]).map(c=>Object.assign({},c,{opened:false})) };
   // place deployed player units
   const dt=chapter.deploy.tiles;
   deployed.forEach((u,i)=>{ const t=dt[i]||dt[dt.length-1]; u.x=t.x; u.y=t.y; u.rx=u.x; u.ry=u.y;
@@ -1609,6 +1700,15 @@ function objectiveLabel(){
 }
 
 /* ---- end of player phase → enemy phase ---- */
+/* QoL: manual end-turn asks for confirmation when units are still idle (auto-end stays silent) */
+function requestEndTurn(){
+  if(!B||B.over||B.turn!=='player') return;
+  const idle=players().filter(u=>!u.acted).length;
+  if(idle>0){ modalShow('End Turn?', `<p>${idle} unit${idle>1?'s have':' has'} not acted yet.</p>`,
+    [{label:'End Turn',gold:true,act:()=>{ modalHide(); endPlayerPhase(); }},
+     {label:'Cancel',act:modalHide}]); return; }
+  endPlayerPhase();
+}
 function endPlayerPhase(){
   if(B.over) return;
   accrueSupports();
@@ -1681,7 +1781,7 @@ function doLose(msg){ if(B.over)return; B.over=true; B.win=false; MUSIC.stop(0.4
 
 function winChapter(){
   // remove permadead from roster already handled at death; surviving deployed keep state
-  G.completed[B.chapter.idx]=true;
+  const ci=CHAPTERS.indexOf(B.chapter); G.completed[ci>=0?ci:B.chapter.idx]=true;   // index by identity (guards against stale idx)
   hideAllPanels(); hide('#topbar');
   runDialogue(B.chapter.post||[], ()=> showResults());
 }
@@ -1840,6 +1940,8 @@ function openActionMenu(u){
   if(talk) items.push({label:'Talk',sub:'T',act:()=>doTalk(u,talk)});
   if(onSeize) items.push({label: B.objective.type==='escape'?'Escape':'Seize',sub:'Z',act:()=>doSeize(u)});
   if(visitTileFor(u)) items.push({label:'Visit',act:()=>doVisit(u)});
+  if(chestAt(u)){ const op=chestOpener(u);
+    items.push(op?{label:'Open',act:()=>doOpenChest(u)}:{label:'Open (needs key)',dis:true,act:()=>{}}); }
   if(adjAlly.length) items.push({label:'Trade',act:()=>openTrade(u,adjAlly)});
   items.push({label:'Item',sub:'I',act:()=>openItemMenu(u)});
   items.push({label:'Wait',sub:'W',act:()=>finishUnitAction(u)});
@@ -1881,6 +1983,21 @@ function isSeizeTileFor(u){
   return false;
 }
 function visitTileFor(u){ const ev=(B.chapter.villages||[]).find(v=>!v.done&&v.x===u.x&&v.y===u.y); return ev||null; }
+/* ---- treasure chests: stand on the tile; thieves open free, anyone else spends a Chest Key ---- */
+function chestAt(u){ return (B.chests||[]).find(c=>!c.opened&&c.x===u.x&&c.y===u.y)||null; }
+function chestOpener(u){ if(!chestAt(u)) return null;
+  if(classOf(u.cls).canSteal) return {free:true};
+  const k=u.items.find(it=>it.id==='chest_key'&&it.uses>0); return k?{key:k}:null; }
+function doOpenChest(u){ const c=chestAt(u), op=chestOpener(u); if(!c||!op) return;
+  if(op.key){ op.key.uses--; if(op.key.uses<=0) u.items.splice(u.items.indexOf(op.key),1); }
+  c.opened=true;
+  const it=WEAPONS[c.item]?mkWeapon(c.item):mkItem(c.item);
+  const nm=(WEAPONS[c.item]||ITEMS[c.item]||{}).name||c.item;
+  if(it){ if(u.items.length<6) u.items.push(it); else { G.convoy.push(it); toast(nm+' sent to convoy','good'); } }
+  R.spark(u.x,u.y,'#ffd86a',14); R.floatText(u.x,u.y,nm,'#f2c14e'); SFX.seize();
+  toast('Obtained '+nm+'!','good');
+  finishUnitAction(u);
+}
 
 /* ---- attack target selection ---- */
 function startTargetSelect(u, prefer){
@@ -2006,6 +2123,7 @@ function doTalk(u,t){
 }
 function convertToPlayer(t){
   t.faction='player'; t.isRecruit=false; t.recruitBy=null; t.acted=true; t.ai={behavior:'aggressive'};
+  applyStoryKit(t); applyBuildMode(t);
   if(!G.roster.find(r=>r.uid===t.uid)) G.roster.push(t);
   B.recruitedThisChapter.push(t.templateId||t.name);
   linkSupports();
@@ -2050,7 +2168,7 @@ function battleKey(k){
   else if(k==='ArrowLeft')moveCursor(-1,0); else if(k==='ArrowRight')moveCursor(1,0);
   else if(k===' '||k==='Enter') confirmTile();
   else if(k==='Escape'||k==='Backspace'){ if(B.state==='selected')deselect(); else openTurnMenu(); }
-  else if(k==='e'||k==='E'){ if(B.state==='free')endPlayerPhase(); }
+  else if(k==='e'||k==='E'){ if(B.state==='free')requestEndTurn(); }
   else if(k==='d'||k==='D'){ B.showThreat=!B.showThreat; if(B.state==='free')refreshFree(); toast('Danger zone '+(B.showThreat?'on':'off')); }
   else if(k==='l'||k==='L'){ toggleCombatLog(); }
   else if(k==='t'||k==='T'){ if(B.state==='free'){ const u=unitAt(B.cursor.x,B.cursor.y); if(u){ if(togglePin(u)) refreshFree(); else showUnitThreat(u); } } }
@@ -2082,7 +2200,7 @@ function confirmHeal(){ const u=B.sel, t=B.healList[B.healIdx]; equipItem(u,t.st
 function openTurnMenu(){
   B.state='turnmenu'; B.overlay= B.showThreat?{threat:allThreat()}:{};
   const items=[
-    {label:'End Turn',sub:'E',act:()=>{ hideAllPanels(); endPlayerPhase(); }},
+    {label:'End Turn',sub:'E',act:()=>{ hideAllPanels(); requestEndTurn(); }},
     {label:(B.showThreat?'Hide':'Show')+' Danger Zone',sub:'D',act:()=>{ B.showThreat=!B.showThreat; closeTurnMenu(); }},
     {label:'Objective',act:()=>{ closeTurnMenu(); showObjectiveInfo(); }},
     {label:'Unit List',act:()=>{ closeTurnMenu(); showUnitList(); }},
@@ -2265,7 +2383,9 @@ function dlgShow(i){
     $('#dlgWho').textContent=''; dlgType(ln.narrate); return; }
   const cp=charPort(ln.sp); const side=ln.side||'left';
   const portEl=$(`#dlgPorts .port.${side}`);
-  const asrc=(typeof ASSETS!=='undefined')?ASSETS.src('portraits/'+ln.sp+'.png'):null;   // user art wins
+  let _pfx=ln.sp;   // promoted speakers use their "<id>_promoted" portrait once promoted
+  try{ const ru=G.roster&&G.roster.find(u=>u.templateId===ln.sp); if(ru&&classOf(ru.cls).tier===2&&(typeof ASSETS!=='undefined')&&ASSETS.has('portraits/'+ln.sp+'_promoted.png')) _pfx=ln.sp+'_promoted'; }catch(e){}
+  const asrc=(typeof ASSETS!=='undefined')?ASSETS.src('portraits/'+_pfx+'.png'):null;   // user art wins
   if(asrc){ const key=ln.sp+'#a'; if(Dlg.ports[side]!==key){ portEl.style.backgroundImage=`url(${asrc})`; portEl.style.backgroundSize='cover'; portEl.style.backgroundPosition='center top'; Dlg.ports[side]=key; } portEl.style.display='block'; }
   else if(cp.port){ if(Dlg.ports[side]!==ln.sp){ portEl.style.backgroundImage=`url(${portraitDataURL(cp.port)})`; portEl.style.backgroundSize='cover'; Dlg.ports[side]=ln.sp; } portEl.style.display='block'; }
   $$('#dlgPorts .port').forEach(p=>p.classList.toggle('dim', p.dataset.side!==side));
@@ -2308,15 +2428,17 @@ function chooseDifficulty(){
     `<p style="margin-top:0">Choose your trial. You can change the death rule later only by starting over.</p>
      <table class="kv"><tr><td><b style="color:#9fd0ff">Normal</b> — a fair fight; forgiving enemy stats.</td></tr>
      <tr><td><b style="color:#ff9d3b">Hard</b> — tougher, denser foes. Positioning matters.</td></tr></table>
-     <div style="margin-top:12px"><label style="cursor:pointer"><input type="checkbox" id="casualChk" data-focus> Casual mode — fallen units return next chapter (no permadeath)</label></div>`,
+     <div style="margin-top:12px"><label style="cursor:pointer"><input type="checkbox" id="casualChk" data-focus> Casual mode — fallen units return next chapter (no permadeath)</label></div>
+     <div style="margin-top:8px"><label style="cursor:pointer"><input type="checkbox" id="buildChk" data-focus> Build mode — everyone joins at level 10, ready to promote (build your dream army)</label></div>`,
     [ {label:'Normal',gold:true,act:()=>startNew('normal')},
       {label:'Hard',act:()=>startNew('hard')},
       {label:'Cancel',act:modalHide} ]);
 }
 function startNew(diff){
   G.difficulty=diff; G.casual=$('#casualChk')?$('#casualChk').checked:false;
-  G.roster=['lyra','garrett','kael','senna','elwyn','tobin'].map(recruitUnit);
-  G.convoy=['hero_crest','knight_crest','orion_bolt','guiding_ring','elysian_whip','thief_band','energy_drop','spirit_dust','speedwing','dragonshield','angelic_robe','boots','elixir','elixir','silver_sword','silver_lance','killer_axe','lightning','shine','door_key'].map(id=>WEAPONS[id]?mkWeapon(id):mkItem(id));
+  G.buildMode=$('#buildChk')?$('#buildChk').checked:false;
+  G.roster=['lyra','garrett'].map(recruitUnit);   // the rest join when Chapter 1 begins (CH1.joins)
+  G.convoy=['hero_crest','knight_crest','orion_bolt','guiding_ring','elysian_whip','thief_band','energy_drop','spirit_dust','speedwing','dragonshield','angelic_robe','boots','elixir','elixir','silver_sword','silver_lance','killer_axe','lightning','shine','door_key','chest_key','chest_key'].map(id=>WEAPONS[id]?mkWeapon(id):mkItem(id));
   G.chapterIdx=0; G.completed=[]; G.deaths=[]; RNG.seed((Math.random()*1e9)|0);
   modalHide(); hide('#title');
   runDialogue(OPENING, ()=>{ openWorld(); setTimeout(()=>startPrep(0),60); });
@@ -2326,14 +2448,14 @@ const OPENING=[
   {narrate:'The usurper Varkas took the throne, and the dark mage Morwen took his ear. The royal line was put to the sword — all but one.'},
   {sp:'lyra',side:'left',text:"Father told me a ruler's worth is measured in the people she protects, not the land she holds."},
   {sp:'lyra',side:'left',text:"Valden is ash. But its people still breathe. I will gather them, and I will take back what was stolen."},
-  {narrate:'Princess Lyra. The last ember of Valden. Her long march begins at a burning village on the border...'},
+  {narrate:'Princess Lyra. The last ember of Valden. Her long march begins on the night road out of the burning capital — two against the dark...'},
 ];
 
 /* ---- world map ---- */
 function openWorld(){ G.scene='world'; hide('#title'); hide('#topbar'); hideAllPanels(); hide('#infocard'); B=null;
   $('#world').style.display='flex'; MUSIC.play('map'); renderWorld(); }
 function renderWorld(){
-  $('#wDiff').textContent=(G.difficulty==='hard'?'HARD':'NORMAL')+(G.casual?' · CASUAL':'');
+  $('#wDiff').textContent=(G.difficulty==='hard'?'HARD':'NORMAL')+(G.casual?' · CASUAL':'')+(G.buildMode?' · BUILD':'');
   const cur=firstIncompleteChapter();
   $('#wChap').textContent='— '+(CHAPTERS[cur]?CHAPTERS[cur].name:'Campaign Complete');
   const nodes=$('#wNodes'); nodes.innerHTML='';
@@ -2341,7 +2463,7 @@ function renderWorld(){
     const done=G.completed[i], isCur=(i===cur), locked=(i>cur);
     const n=el('div','node'+(done?' done':'')+(isCur?' cur':'')+(locked?' lock':''));
     n.style.left=(ch.worldPos.x*100)+'%'; n.style.top=(ch.worldPos.y*100)+'%';
-    n.innerHTML=`<div class="dot">${done?'✓':(i+1)}</div><div class="lbl">${ch.name}</div><div class="obj">${objShort(ch.objective)}</div>`;
+    n.innerHTML=`<div class="dot">${done?'✓':(ch.isPrologue?'P':i)}</div><div class="lbl">${ch.name}</div><div class="obj">${objShort(ch.objective)}</div>`;
     if(!locked){ n.onclick=()=>{ selectWorldNode(i); }; }
     nodes.appendChild(n);
   });
@@ -2476,7 +2598,7 @@ function showResults(){
 }
 function afterResults(){ B=null; autosaveLocal();
   if(G.completed.slice(0,CHAPTERS.length).filter(Boolean).length>=CHAPTERS.length){ runDialogue(typeof ENDING!=='undefined'?ENDING:[], showCredits); }
-  else openWorld();
+  else { openWorld(); const nxt=firstIncompleteChapter(); if(!G.completed[nxt]) setTimeout(()=>startPrep(nxt),80); }   // auto-advance into the next chapter's prep (Back returns to the world map)
 }
 function showCredits(){ G.scene='title';
   modalShow('Embers of Valden — Fin', `<p>Valden rises from its ashes. Lyra takes the throne not as a conqueror, but as a keeper of her people.</p>
@@ -2520,6 +2642,7 @@ function openOptions(){
       <tr><td>Auto-end turn when all units have acted</td><td><button class="btn sm" id="optAutoEnd" data-focus>${G.autoEndTurn===false?'Off':'On'}</button></td></tr>
       <tr><td>Permadeath</td><td>${G.casual?'<span style="color:#5fd86a">Off (Casual)</span>':'<span style="color:#ff9d3b">On (Classic)</span>'}</td></tr>
       <tr><td>Difficulty</td><td>${G.difficulty.toUpperCase()}</td></tr>
+      ${G.buildMode?'<tr><td>Build mode</td><td><span style="color:#5fd86a">On — recruits join at Lv 10</span></td></tr>':''}
      </table><p style="color:var(--dim);font-size:11px;margin-top:8px">Colorblind-safe faction shapes & letters are always on.</p>`,
     [{label:'Close',gold:true,act:()=>{ modalHide(); }}]);
   $('#optSound').onclick=()=>{ SFX.setOn(!SFX.isOn()); if(SFX.isOn())SFX.resume(); $('#optSound').textContent=SFX.isOn()?'On':'Off'; saveOpts(); };
@@ -2691,13 +2814,14 @@ let SUPPORT_CONVOS={};   // assigned by content
 let ENDING=[];           // assigned by content
 
 function serializeGame(){
-  return JSON.parse(JSON.stringify({ v:1, difficulty:G.difficulty, casual:G.casual, chapterIdx:G.chapterIdx,
+  return JSON.parse(JSON.stringify({ v:2, difficulty:G.difficulty, casual:G.casual, buildMode:!!G.buildMode, chapterIdx:G.chapterIdx,
     completed:G.completed, deaths:G.deaths, convoy:G.convoy, roster:G.roster, uidCounter:_uid,
     showThreatDefault:!!G.showThreatDefault }));
 }
 function loadFromObject(o,silent){
   if(!o) return false;
-  G.difficulty=o.difficulty||'normal'; G.casual=!!o.casual; G.chapterIdx=o.chapterIdx||0;
+  if((o.v||1)<2){ o.chapterIdx=(o.chapterIdx||0)+1; o.completed=[true].concat(o.completed||[]); o.v=2; }   // v1 saves predate the prologue: shift indices, mark prologue done
+  G.difficulty=o.difficulty||'normal'; G.casual=!!o.casual; G.buildMode=!!o.buildMode; G.chapterIdx=o.chapterIdx||0;
   G.completed=o.completed||[]; G.deaths=o.deaths||[]; G.showThreatDefault=!!o.showThreatDefault;
   G.convoy=(o.convoy||[]).map(x=>Object.assign({},x));
   G.roster=(o.roster||[]).map(x=>JSON.parse(JSON.stringify(x)));
@@ -2709,19 +2833,21 @@ function loadFromObject(o,silent){
 function serializeFull(){
   const game=serializeGame(); let battle=null;
   if(B && !B.over){ battle={ chapterIdx:B.chapter.idx, w:B.w,h:B.h, map:B.map.slice(), turn:B.turn, turnCount:B.turnCount,
-    objective:B.objective, reinfDone:B.reinfDone, recruited:B.recruitedThisChapter, showThreat:B.showThreat, cursor:B.cursor,
+    objective:B.objective, reinfDone:B.reinfDone, recruited:B.recruitedThisChapter, showThreat:B.showThreat, cursor:B.cursor, chests:B.chests,
     players:B.units.filter(u=>u.faction==='player').map(u=>u.uid),
     others:B.units.filter(u=>u.faction!=='player').map(u=>JSON.parse(JSON.stringify(u))) }; }
-  return {v:1, game, battle};
+  return {v:2, game, battle};
 }
 function loadFull(o){
   if(!o||!o.game){ toast('Invalid save','warn'); return; }
+  if((o.v||1)<2 && o.battle) o.battle.chapterIdx=(o.battle.chapterIdx||0)+1;   // pre-prologue battle saves shift by one
   loadFromObject(o.game,true);
   if(o.battle && CHAPTERS[o.battle.chapterIdx]){
     const bt=o.battle, ch=CHAPTERS[bt.chapterIdx]; R.reset();
     B={ chapter:ch, w:bt.w,h:bt.h, map:bt.map.slice(), units:[], turn:'player', turnCount:bt.turnCount, state:'free',
         cursor:bt.cursor||{x:0,y:0}, sel:null, reach:null, overlay:{}, objective:bt.objective, over:false, win:false,
-        reinfDone:bt.reinfDone||{}, recruitedThisChapter:bt.recruited||[], showThreat:!!bt.showThreat, hideCursor:false };
+        reinfDone:bt.reinfDone||{}, recruitedThisChapter:bt.recruited||[], showThreat:!!bt.showThreat, hideCursor:false,
+        chests:bt.chests||((ch.chests||[]).map(c=>Object.assign({},c,{opened:false}))) };
     bt.players.forEach(uid=>{ const u=G.roster.find(r=>r.uid===uid); if(u){ u.rx=u.x;u.ry=u.y;u._fade=1;u._flash=0;u.ax=u.ay=0; B.units.push(u);} });
     bt.others.forEach(c=>{ c.rx=c.x;c.ry=c.y;c._fade=1;c._flash=0;c.ax=c.ay=0; if(c.ai&&c.ai.provoked==null)c.ai.provoked=false; B.units.push(c); });
     G.scene='battle'; $('#world').style.display='none'; hide('#title'); show('#topbar'); R.focus(B.cursor.x,B.cursor.y,true);
@@ -2776,7 +2902,7 @@ cv.addEventListener('contextmenu', e=>{ e.preventDefault(); if(G.scene!=='battle
   else if(B.state==='target'||B.state==='stafftarget'){ hide('#forecast'); openActionMenu(B.sel); } });
 function setupHudButtons(){
   $('#btnEnd').onclick=()=>{ if(!B||B.over||B.turn!=='player'||['animating','cutscene','menu','target','stafftarget'].includes(B.state))return;
-    hideAllPanels(); B.sel=null; B.pendingUndo=null; endPlayerPhase(); };
+    hideAllPanels(); B.sel=null; B.pendingUndo=null; requestEndTurn(); };
   $('#btnMenu').onclick=()=>{ if(!B||B.over||['animating','cutscene'].includes(B.state))return;
     if(B.state==='turnmenu'){ closeTurnMenu(); return; }
     if(B.state==='selected'){ deselect(); openTurnMenu(); } else if(B.state==='free'){ openTurnMenu(); } };
@@ -2805,7 +2931,7 @@ window.addEventListener('resize',fitStage);
 
 function saveOpts(){ try{ localStorage.setItem('tf_opts', JSON.stringify({ sound:SFX.isOn(), battleAnims:G.battleAnims!==false, showThreatDefault:!!G.showThreatDefault, animSpeed:G.animSpeed||1, autoEndTurn:G.autoEndTurn!==false })); }catch(e){} }
 function loadOpts(){ try{ const o=JSON.parse(localStorage.getItem('tf_opts')||'null'); if(!o)return;
-  if(o.sound===false)SFX.setOn(false); G.battleAnims=(o.battleAnims!==false); G.showThreatDefault=!!o.showThreatDefault;
+  if(typeof o.sound==='boolean')SFX.setOn(o.sound); G.battleAnims=(o.battleAnims!==false); G.showThreatDefault=!!o.showThreatDefault;
   G.autoEndTurn=(o.autoEndTurn!==false);
   G.animSpeed=(o.animSpeed===1.5||o.animSpeed===2)?o.animSpeed:1; }catch(e){} }
 window.addEventListener('keydown',e=>{ if(e.key==='Shift'||e.key===' ')window._ffHold=true; });
@@ -3105,7 +3231,8 @@ const BA={
          c = {skin,hair,cloth,accent,armor,armorL,badge,mounted,flyer,robed,armoredCls}
        - helpers in scope: ctx, BA.drawHelm(port,accent,hair), shade(), clamp(), lerp(), R.t
        - mounted riders: mount + saddle offset already drawn/applied; draw rider from saddle up. */
-    const standee=(typeof ASSETS!=='undefined')?(ASSETS.img('battle/'+(f.unit.templateId||'_')+'.png')||ASSETS.img('battle/'+f.unit.cls+'.png')):null;   // user battle art wins (character over class)
+    const _pid=promoBase(f.unit);   // promoted → character → class
+    const standee=(typeof ASSETS!=='undefined')?(((_pid&&BATTLE_META[_pid]&&ASSETS.has('battle/'+_pid+'.png'))?ASSETS.img('battle/'+_pid+'.png'):null)||ASSETS.img('battle/'+(f.unit.templateId||'_')+'.png')||ASSETS.img('battle/'+f.unit.cls+'.png')):null;
     const bodyFn=this.classBody[sprite];
     if(standee){ this.drawStandee(f, standee, sprite); }
     else if(bodyFn){
@@ -3343,7 +3470,7 @@ const BA={
 /* -------- Web Audio procedural chiptune MUSIC (own AudioContext; square lead + triangle bass + noise hats) -------- */
 const MUSIC=(()=>{
   let ac=null,master=null,noiseBuf=null,timer=null,bus=null,voices=null,cur=null,want=null;
-  let on=true,vol=0.14;
+  let on=false,vol=0.14;   // OFF by default; a saved tf_music choice re-enables it for returning players
   try{ const s=JSON.parse(localStorage.getItem('tf_music')||'{}'); if(typeof s.on==='boolean')on=s.on; if(typeof s.vol==='number')vol=Math.max(0,Math.min(1,s.vol)); }catch(e){}
   function save(){ try{ localStorage.setItem('tf_music',JSON.stringify({on,vol})); }catch(e){} }
   function ensure(){ if(ac)return; try{
@@ -4834,7 +4961,7 @@ BA.drawFx=function(){
    Anything missing falls back to the built-in generated art. To keep the game single-file,
    you may instead paste data-URIs into ASSET_DATA below (key = the same relative path). */
 const ASSET_DATA={};   // e.g. 'tokens/lyra.png':'data:image/png;base64,....'
-const ASSET_VER=32;  // bump when assets/ files are overwritten, to defeat the browser cache
+const ASSET_VER=35;  // bump when assets/ files are overwritten, to defeat the browser cache
 const ASSETS=(()=>{
   const cache={};
   const url=rel=>ASSET_DATA[rel]||('assets/'+rel+'?v='+ASSET_VER);
@@ -4847,13 +4974,17 @@ const ASSETS=(()=>{
   function src(rel){ return has(rel) ? url(rel) : null; }
   return {img,has,src,cache};
 })();
-function charTokenImg(u){ return (u.templateId&&ASSETS.img('tokens/'+u.templateId+'.png')) || ASSETS.img('icons/'+u.cls+'.png'); }
+/* promoted units (tier-2 class) prefer a "<templateId>_promoted" art set if it exists */
+function promoBase(u){ return (u&&u.templateId&&classOf(u.cls).tier===2) ? u.templateId+'_promoted' : null; }
+function charTokenImg(u){ const pid=promoBase(u);
+  return (pid&&ASSETS.img('tokens/'+pid+'.png')) || (u.templateId&&ASSETS.img('tokens/'+u.templateId+'.png')) || ASSETS.img('icons/'+u.cls+'.png'); }
 /* terrain tiles: assets/terrain/<name>.png overrides the programmatic tile art for that char */
 const TERRAIN_TILE={'.':'plain','_':'road','g':'grass','f':'forest','h':'hill','m':'mountain',
   'F':'fort','G':'gate','T':'throne','v':'village','p':'pillar','b':'bridge','~':'water','#':'wall'};
 function terrainImg(ch){ const n=TERRAIN_TILE[ch]; return n?ASSETS.img('terrain/'+n+'.png'):null; }
 /* animated walk sheets: assets/walk/<id>.png — grid layout + facing rows registered here */
 const SHEETS={ lyra:{cols:6,rows:4,map:{down:0,up:1,left:2,right:2},mirror:{right:1}},
+               lyra_promoted:{cols:6,rows:4,map:{down:0,up:1,left:2,right:2},mirror:{right:1}},   // Great Lord map sprite
                kael:{cols:3,rows:4,map:{down:0,up:1,left:2,right:3},seq:[1,0,2,0]},
                garrett:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},
                tobin:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},
@@ -4864,7 +4995,10 @@ const SHEETS={ lyra:{cols:6,rows:4,map:{down:0,up:1,left:2,right:2},mirror:{righ
                garrok:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},  // Ch.1 boss map sprite
                archer:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]} };  // enemy CLASS sheet (Senna's own wins for her)
 const SPRITE_H=48;   // on-map height for user PNG sprites; assets are pre-downscaled to this (1:1 crisp draw)
-function sheetFor(u){ const id=(u.templateId&&SHEETS[u.templateId])?u.templateId:(SHEETS[u.cls]?u.cls:null);   // character sheet wins, else per-class (generic enemies)
+function sheetFor(u){ const pid=promoBase(u);   // promoted art wins, then character, then per-class (generic enemies)
+  const id=(pid&&SHEETS[pid]&&ASSETS.img('walk/'+pid+'.png'))?pid
+          :(u.templateId&&SHEETS[u.templateId])?u.templateId
+          :(SHEETS[u.cls]?u.cls:null);
   if(!id) return null;
   const im=ASSETS.img('walk/'+id+'.png'); return im?{im,meta:SHEETS[id]}:null; }
 /* kick off every plausible user-art load at boot so first showings never fall back */
@@ -4876,6 +5010,7 @@ function preloadUserArt(){
   Object.values(TERRAIN_TILE).forEach(n=>ASSETS.img('terrain/'+n+'.png'));   // terrain tiles
   const chars2=[...Object.keys(ROSTER),...Object.keys(PORTS)];
   chars2.forEach(id=>ASSETS.img('battle/'+id+'.png'));   // per-character battle standees
+  Object.keys(ROSTER).forEach(id=>{ ASSETS.img('walk/'+id+'_promoted.png'); ASSETS.img('battle/'+id+'_promoted.png'); ASSETS.img('portraits/'+id+'_promoted.png'); ASSETS.img('tokens/'+id+'_promoted.png'); });   // promoted-tier art
   Object.keys(WEAPONS).forEach(id=>ASSETS.img('weapons/'+id+'.png'));   // swappable battle weapons
 }
 /* ==== animated battle-scene standees: user PNG driven by the strike choreography ==== */
@@ -4885,6 +5020,8 @@ function preloadUserArt(){
 // Set flip:true only if the art is authored facing LEFT.
 const BATTLE_META={
   lyra:   {cols:9, frames:{idle:0,windup:3,swing:4,hit:6}, flip:false},
+  lyra_promoted:{cols:10, frames:{idle:0,windup:4,swing:7,hit:8}, flip:false},   // Great Lord — crisp strip (slash arc 7, spark 8)
+  garrett_promoted:{cols:12, frames:{idle:0,windup:4,swing:6,hit:7}, flip:false},   // General — lance thrust (spark on 7)
   garrett:{cols:9, frames:{idle:0,windup:2,swing:3,hit:7}, flip:false},   // spear thrust
   kael:   {cols:9, frames:{idle:0,windup:3,swing:5,hit:6}, flip:false},   // overhead sword slash
   senna:  {cols:9, frames:{idle:0,windup:4,swing:6,hit:6}, flip:false},   // bow draw-and-loose
@@ -4917,7 +5054,8 @@ Object.assign(BA,{
     return Math.min(cols-1, Math.max(0, fi|0));
   },
   drawStandee(f, im, sprite){
-    const meta=BATTLE_META[f.unit.templateId]||BATTLE_META[f.unit.cls]||{};   // character sheet wins, else per-class (generic enemies)
+    const _pid=promoBase(f.unit);
+    const meta=((_pid&&BATTLE_META[_pid]&&ASSETS.has('battle/'+_pid+'.png'))?BATTLE_META[_pid]:null)||BATTLE_META[f.unit.templateId]||BATTLE_META[f.unit.cls]||{};   // promoted → character → per-class
     const cols=meta.cols||1, fw=im.width/cols, ih=im.height;
     const sh=120, sw=sh*fw/ih;
     const F=meta.frames||{idle:0,windup:1,swing:2,hit:3};
@@ -5015,7 +5153,7 @@ R.drawUnit=function(u){
 })();
 
 /* ============================ SECTION 12 — CHAPTER REGISTRATION & BOOT ================= */
-CH1.idx=0; CHAPTERS.push(CH1);
+CHAPTERS.push(PROLOGUE, CH1);   // idx auto-assigned below; prologue gates Chapter 1
 /* ---------- CHAPTER 2 — Seize ---------- */
 const CH2={ id:'ch2', name:'The Bridge at Aldermill', region:'Aldermill', worldPos:{x:0.33,y:0.6},
   objective:{type:'seize',tile:{x:7,y:1},tileName:'gate',desc:'Seize the gate'},
@@ -5027,7 +5165,7 @@ const CH2={ id:'ch2', name:'The Bridge at Aldermill', region:'Aldermill', worldP
     "#..h........h..#",
     "#..####..####..#",
     "#..............#",
-    "#...f......f...#",
+    "#..cf......fc..#",
     "#..F........F..#",
     "#......__......#",
     "#..............#",
@@ -5036,6 +5174,7 @@ const CH2={ id:'ch2', name:'The Bridge at Aldermill', region:'Aldermill', worldP
   ]},
   deploy:{tiles:[{x:7,y:10},{x:6,y:10},{x:8,y:10},{x:5,y:10},{x:9,y:10},{x:10,y:10},{x:6,y:9},{x:9,y:9}]},
   forced:['lyra'], joins:['roland'],
+  chests:[{x:3,y:6,item:'elixir'},{x:12,y:6,item:'speedwing'}],
   hardExtra:E('mercenary',5,7,5,{ai:{behavior:'aggressive'},items:['iron_sword']}),
   enemies:[
     E('brigand',7,7,1,{isBoss:true,name:'Rhys',items:['killer_axe','vulnerary'],ranks:{axe:'C'},skills:['vantage'],ai:{behavior:'boss'},drop:'energy_drop'}),
@@ -5367,7 +5506,7 @@ window.TF={
     return false; },
   simChapter(idx, opts){
     opts=opts||{}; RNG.seed(opts.seed||((Math.random()*1e9)|0));
-    G.difficulty=opts.diff||'normal'; G.casual=false; G.deaths=[];
+    G.difficulty=opts.diff||'normal'; G.casual=false; G.buildMode=!!opts.build; G.deaths=[];
     G.roster=(opts.roster||['lyra','garrett','kael','senna','elwyn','tobin']).map(recruitUnit);
     if(opts.levelTo){ G.roster.forEach(u=>{ let n=opts.levelTo; while(n-->0){ if(canPromote(u)) promote(u); else if(u.level<20) levelUp(u); } }); }
     G.convoy=[];

@@ -607,6 +607,95 @@ info-card (26px) and 40px sizes; `classIconHTML` confirmed serving them while ba
 sorcerer tome, richer assassin) — same 6×3 layout and cell→class mapping, re-sliced and re-keyed over the
 same 18 `classicons/` files. `ASSET_VER`→30.
 
+## [v2.11.1] Story-lean loadouts in normal mode
+Non-build campaigns now start units with story-appropriate kits (`LEAN_KIT` + `applyStoryKit` in
+`recruitUnit`/`convertToPlayer`): signature weapon, one backup, a vulnerary — e.g. Lyra
+Valden Blade/Iron Sword/Vulnerary, Garrett Iron Lance/Javelin/Vulnerary, Senna Iron Bow/Vulnerary.
+No more carried crests or six-slot arsenals; promotion items and spares stay in the convoy as earned
+rewards. Wieldability re-guaranteed + re-equip after the swap. **Build mode keeps the full ROSTER kit
++ seals** (sandbox). Applies to initial roster, chapter joins, and talk-recruits alike. Verified both
+modes in-browser.
+
+## [v2.11.0] Crisp Lyra standee · AI commits attacks · treasure chests · end-turn confirm
+- **Lyra's promoted standee re-done from the crisp strip** the player dropped raw into
+  `battle/lyra_promoted.png` (1021×97, opaque white bg). Keyed white → transparent, de-fringed,
+  repacked as 10 uniform 67px frames (700×67). `BATTLE_META.lyra_promoted` retimed
+  (idle:0/windup:4/swing:7 slash-arc/hit:8 spark). Verified in-game: loads with 26k transparent px.
+- **AI fix — axe units now attack tanks**: enemies refused to swing when expected damage was 0
+  (`best.eDmg>=1` gate), so brigands walked up to a promoted General and stood there while archers
+  (who had soft targets) kept firing. Aggressive/provoked units and bosses now commit to their best
+  attack even at 0 damage — classic FE tank-baiting. Verified: brigand vs DEF-30 Garrett (0 dmg
+  forecast) chooses `attack`.
+- **Treasure chests**: new `c` terrain (programmatic chest art with open/looted state), `chests:[{x,y,item}]`
+  per chapter, `Open` action when standing on one — thieves open free, others spend a **Chest Key**
+  (new item; 2 added to the starting convoy). Item goes to inventory or overflows to convoy. Chest
+  state persists in mid-battle saves. **Ch.2 Aldermill now has two chests** (Elixir @3,6 · Speedwing
+  @12,6) flanking the courtyard. Verified end-to-end: no key → "Open (needs key)" disabled; with key →
+  opened, Elixir granted, key consumed, turn used, chest renders looted.
+- **QoL — End Turn confirmation**: manually ending the turn (button, E key, or turn menu) with idle
+  units asks "N units have not acted yet" first; the auto-end path stays silent. Verified.
+
+## [v2.10.2] Garrett promoted battle standee (General)
+Processed Garrett's General battle strip (Gemini, 2928×246 on an olive-gray checker background —
+keyed with a low-saturation olive `is_bg` flood). Gap-detection failed (extended lances touch across
+cells: 878px merged segments), so sliced as 12 uniform 244px cells with a **connected-component
+cleanup** that drops small edge-hugging intruders (neighbor lance tips crossing cell borders).
+Repacked at 67px tall → `battle/garrett_promoted.png` (792×67, 12 frames). Registered
+`BATTLE_META.garrett_promoted` (idle:0/windup:4/swing:6/hit:7 — impact spark on 7). Verified: promoted
+Garrett to General in a live battle, `promoBase`→`garrett_promoted` resolves both meta and image, and
+two real `performAttack` combats ran clean. `ASSET_VER`→34. *Still pending: Garrett walk sheet (both
+downloaded copies are motion-ghosted; the clean pasted one needs to be saved to Downloads), Garrett
+portrait, and Lyra's crisper battle strip (pasted in chat but never saved to disk).*
+
+## [v2.10.1] Auto-advance between chapters + build-mode promotion seals
+- **Chapter transition**: after "Onward" on the results screen the game now **auto-opens the next
+  chapter's prep** (Back still returns to the world map) instead of parking on the world map and
+  waiting for a node click + March — this was reported as "not transitioning to the next chapter".
+  Also hardened `winChapter` to mark completion via `CHAPTERS.indexOf(B.chapter)` (identity, not a
+  possibly-stale `idx` field). Could not reproduce an actual unlock failure — end-to-end runs
+  (prologue→Ch.1→Ch.2) unlocked correctly — so the symptom was likely a stale cached build + the
+  manual-March UX; both addressed (hard-refresh clears the former).
+- **Build mode seals**: build-mode units now carry their **promotion item** — the antitoxin slot is
+  swapped for the right seal (Lyra → Master Seal, Garrett → Knight Crest; others already carry theirs;
+  no duplicates added). Verified: fresh build campaign → Lyra/Garrett Lv10 with matching seals,
+  `canPromote`+`promoMatches` both true (and a stray UI test actually promoted Garrett via the manage
+  screen — the full promotion path works).
+- Verified with a controlled headless driver (advance dialogue only when visible, poll for buttons):
+  title → build campaign → prologue win → Onward → **auto-advanced into Ch.1 prep** with all six units
+  Lv10. Note for testing: the game auto-resumes mid-battle autosaves on boot (`tf_autosave`).
+
+## [v2.10.0] Prologue chapter + Build mode
+- **Prologue — "The Night Road"** (new chapter before Ch.1): Lyra and Garrett alone, fleeing the fallen
+  capital down a winding forest road, ambushed by brigands (4 + mini-boss Vurst; +1 on Hard). Small
+  12×10 map, 2 deploy slots, rout objective. Winning it unlocks Chapter 1 — the world map shows it as
+  a "P" node, and chapters keep their 1–6 numbering. New campaigns start with **only Lyra & Garrett**;
+  Kael/Senna/Elwyn/Tobin now join via `CH1.joins` when Chapter 1's prep opens (the prologue's post-battle
+  narration introduces them). Opening narration retuned to lead into the escape.
+- **Build mode** (New Campaign checkbox, combines with Normal/Hard/Casual): every character joins at
+  **level 10** — initial roster, chapter joins, and talk-recruits (via `applyBuildMode` in `recruitUnit`
+  + `convertToPlayer`, silent level-ups through their real growths) — so anyone can promote immediately.
+  Shown as "· BUILD" on the world map and in the status table; persisted in saves.
+- **Save format v2** with migration: v1 saves (pre-prologue) auto-shift `chapterIdx`/`completed` by one
+  and mark the prologue done, including mid-battle saves.
+- Verified in-browser end-to-end: build-mode campaign starts Lyra+Garrett at Lv10 with a 2-slot prologue
+  prep; force-won the prologue → Ch.1 unlocked and all four joins arrive at Lv10 ("NORMAL · BUILD" label);
+  normal mode keeps authored levels (Lyra 1, Garrett 6); v1-save migration verified (idx 1→2, prologue ✓).
+
+**v2.9.7:** Lyra's promoted (Great Lord) art. Processed 3 Gemini images via a 3-agent workflow (one per
+image, each keying its own background + verifying its own output with a thumbnail): the 6×4 green-screen
+walk sheet → `walk/lyra_promoted.png` (+ `tokens/lyra_promoted.png`), the 10-frame white-bg battle strip
+→ `battle/lyra_promoted.png` (white keyed + halo de-fringed), and the framed portrait →
+`portraits/lyra_promoted.png`. Added a **promoted-art swap**: `promoBase(u)` returns `<templateId>_promoted`
+for any tier-2 unit, and every character-art lookup (walk `sheetFor`, battle standee image + `BATTLE_META`,
+token `charTokenImg`, dialogue portrait) prefers it, falling back to base art if absent. Registered
+`SHEETS.lyra_promoted` (6×4) and `BATTLE_META.lyra_promoted` (10 frames, idle:0/windup:4/swing:6/hit:7);
+preloads the `_promoted` set for all roster chars. Verified: force-promoting Lyra resolves all four
+promoted assets, `sheetFor` returns the promoted sheet, info card shows Great Lord + MOV 6. `ASSET_VER`→33.
+
+**v2.9.6:** audio (SFX + music) now **off by default** for a fresh player — flipped the `SFX` and `MUSIC`
+`on` defaults to false and made `loadOpts` apply the saved `sound` value explicitly, so a returning
+player who had enabled audio still gets it back. Verified: fresh load starts silent; saved-on restores.
+
 **v2.9.5:** enlarged the class badges to nearly fill their box everywhere (they were floating small with
 big padding). Bumped the `classIconHTML(cls,px)` size at all 7 call sites to ~95% of each container:
 info card 26→38 (40px box), roster chip 17→25 (27px), compendium list 18→22, compendium/unit-report
