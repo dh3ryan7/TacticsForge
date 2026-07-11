@@ -607,6 +607,280 @@ info-card (26px) and 40px sizes; `classIconHTML` confirmed serving them while ba
 sorcerer tome, richer assassin) — same 6×3 layout and cell→class mapping, re-sliced and re-keyed over the
 same 18 `classicons/` files. `ASSET_VER`→30.
 
+## [v2.20.1] New title track · Garrett crit scale matched
+- **Player replaced `music/title.mp3`** (7.4MB full track) — `ASSET_VER`→41 so caches re-fetch it;
+  verified streaming (200) on the title screen.
+- **"Garrett shrinks during crits"**: his crit sheets drew the body at a bigger fraction of the cell
+  than his regular sheets (promoted 64/67 vs 56/67 = ~14% pop at crit start/end; base ~4%). Both
+  crit strips rescaled in place (0.875 / 0.966, feet re-anchored) — verified side-by-side in the
+  battle scene: identical height on both sheets now.
+- **Flashing green/black idle backgrounds**: player screenshot was from the mid-rebuild window —
+  four cells briefly shipped as raw sheet panels (corner-sampled background flood failing on border
+  lines); the ring-seeded rebuild (9:52 PM) fixed all cells; files verified clean since.
+- Lyra's crit: player confirmed fine — regen request dropped.
+
+## [v2.20.0] Real soundtrack installed · idle animations with hover poses · fixes
+- **Player's produced tracks installed** (Suno): `music/title.mp3` = Rise of the High King,
+  `music/battle.mp3` = Thunder at the Gates, `music/map.mp3` = Gates of Aethelgard — streamed via the
+  v2.19 hot-swap system (enemy-phase/boss still synth until tracks exist). Music pref key versioned
+  (`tf_music2`) so stale off-by-default-era saves don't mute the new soundtrack. probeFile race fixed
+  (stop()/off landing mid-swap no longer leaks a looping mp3).
+- **Idle animations** from the player's pose sheets (`assets/idle/<id>.png`, extracted via per-cell
+  flood keying + label/divider drops, normalized to each walk sprite's body scale, feet-anchored):
+  Lyra (6 variants), Garrett base, Garrett General (3×3 with side row), brigand + archer enemy
+  classes. At rest units cycle their subtle stand shifts (desynced per unit); **when the cursor
+  hovers a unit it snaps to its action pose** (raise sword / spear upright / rest axe / raise bow).
+  Idles always face the camera (per player). New `IDLES` registry + `idleFor` + drawUnit branch
+  (1:1 draw, `baked` scale sync).
+- **Kael's original model restored** (the v2.17 walk sheet was Lyra's design — reverted from git,
+  SHEETS entry back to 3×4; the shieldmaiden idle set assigned to Lyra instead).
+- **Garrett walk realignment** (both tiers): frames re-centered by feet-median instead of content
+  bbox — the lance was skewing cells up to 9px ("his walking sprite is misaligned").
+- **Height variety** (per player "all the similar height"): per-sheet scales — Garrett 1.06,
+  brigand 1.05, Garrok 1.10, Senna 0.95, Tobin/Elwyn 0.96, Mira 0.98 (idle draw stays in sync via
+  `baked`). One number per character to tune.
+- **Lyra crit audit**: `lyra_crit.png` f6 is baked-cut at the strip top (source cropped into the
+  art) — regeneration requested from the player (black bg + margins + per-frame containment).
+- `ASSET_VER`→40.
+
+## [v2.19.0] Epic title theme · music on by default · mp3 track streaming
+- **New title theme** (per player: "modern fantasy... gets someone very hyped as soon as they open the
+  game"): replaced the noble 92 BPM C-major tune with a 128 BPM D-minor trailer-style piece
+  (i–VI–III–VII): four-on-the-floor kick, backbeat snare, driving eighth-note bass, 16th-note arp
+  ostinato, detuned-saw pad chords (new `padChord` voice — 6 oscillators through a lowpass), and a
+  soaring sawtooth lead. Engine upgraded from a fixed 3-voice trio to per-track voice maps
+  (lead/arp/bass/pad/kick/hat + `leadWave`); older tracks are untouched and still play as before.
+  All voice loops beat-sum-verified (lead 32 / arp-bass-pad 16) so the layers stay phase-locked.
+- **Music ON by default** for new players (supersedes the v2.9.6 all-off default for music only; SFX
+  unchanged; a saved Options choice still wins). Starts on the first click/keypress — the browser
+  autoplay rule; the game already remembers the wanted track and unlocks on first gesture.
+- **Streamed real tracks**: drop `assets/music/<name>.mp3` (title/map/battle/enemy/boss) and that
+  track hot-swaps from synth to the mp3 (probe on first play, 404 → synth fallback, cached; loops,
+  honors volume/off, crossfades). Path for Suno/Udio-produced music with zero further code changes.
+- Verified live: fresh profile defaults ON, first trusted click unlocks audio and schedules the theme
+  with zero console errors, title.mp3 probe 404s → clean synth fallback.
+
+## [v2.18.0] Unit Report portraits & combat block · skills cleared (switchable)
+- **Unit Report upgrades** (the existing full character sheet — right-click a unit, press C on it,
+  turn menu → Inspect Unit, or the Info buttons in roster/manage): the header now shows the real
+  character **portrait** (64px, promoted art wins, class-icon fallback for units without art), and a
+  new **Combat block** above Inventory shows ATK / HIT / CRIT / AVO / AS / RNG with the equipped
+  weapon, using the engine's own formulas minus situational terms (triangle/support/terrain/wrath).
+  Staff-only or disarmed units show "no weapon equipped".
+- **Skills removed from all units** (per design — to be reintroduced deliberately later): new
+  `SKILLS_ENABLED=false` master switch. All skill DATA stays authored (Lyra's Charm, boss skills,
+  Assassin's innate Lethality, hard-mode boss grants) but is dormant: gated at makeUnit, promotion
+  innate push, hard-mode boss grant, and both save-load revival paths (old saves carrying skills are
+  stripped on load); the class guide hides "Innate:" rows. The Unit Report keeps its Skills section
+  ("none") so future skills appear there automatically. **Flip the one flag to restore everything.**
+  Verified live on Hard (grant path active): zero units with skills across roster + all 8 Ch.1
+  enemies incl. the boss; old-save strip confirmed; report renders for player/staff-only/enemy/boss.
+
+## [v2.17.0] Animated title screen · Kael & Senna sprites · sea backdrop
+- **Animated title background**: the player's 5s night-castle loop (1280×720) installed as
+  `assets/title_bg.mp4`, drawn full-bleed behind the title via a muted/looping/playsinline `<video>`
+  (z-index 0; H1/menu/foot raised above it, plus a readability scrim). The matching still is
+  `assets/title_bg.png`, layered under the video as the CSS background (with the original radial
+  gradient as scrim), so mp4-blocked/failed loads degrade to the painted still, and a missing still
+  degrades to the old gradient. `initTitleBg()` (called from `boot()`) wires src with `?v=ASSET_VER`
+  and a 400ms watcher pauses the video off the title scene (no decode cost in battle) and resumes it
+  on return. Verified live: video plays and loops on title, menu stays clickable above it (hit-test),
+  video auto-pauses when a chapter starts.
+- **Kael & Senna walk sprites** installed from the player's 3×3 sheets (same pipeline as Tobin:
+  black-key, per-cell recenter, 48px cells, despeckle — 2 stray dots removed from Senna's). Kael's
+  `SHEETS` entry updated 3×4→3×3 with `mirror:{right:1}` (art faces left) to match the new layout.
+  Verified on the Ch.1 deploy row: both render centered and crisp.
+- **Sea backdrop spare**: the player's open-ocean painting installed as `battle/bg_sea.png`
+  (1080×720) but not yet mapped — both water maps in the campaign are river crossings, so Water
+  fights keep the river panorama; wire `bg_sea` in `BA.bgFor` when a coastal/sea chapter exists.
+  (The bridge-deck and river-panorama combat backdrops requested alongside were already live in
+  v2.16.0.)
+- **Review-pass fixes** (multi-agent adversarial review): the blanket z-index rule was also flipping
+  the title footer to `position:relative` (same specificity, later in source), un-pinning the build
+  stamp and overlapping the Options button — split so `.foot` keeps `absolute` + gains only
+  `z-index`; the video error handler now hides the scrim too (no orphaned darkening over the PNG
+  fallback); the pause/play watcher gates on actual #title visibility, not just `G.scene`, so the
+  video doesn't decode invisibly during end-of-campaign credits. All re-verified live (foot pinned,
+  Options bottom-edge clickable, video playing on title / paused in battle).
+- `ASSET_VER`→39.
+
+## [v2.16.0] Painted battle backdrops · General strips regenerated · Tobin sprite
+- **Painted battle backdrops** (4 new ChatGPT scenes → `battle/bg_*.png`, downscaled to the exact
+  1080×720 overscan draw size): the FE-style battle scene now draws a full painted backdrop chosen by
+  the **defender's terrain** (`BA.bgFor`): Bridge → `bg_bridge` (standing on the stone bridge deck, river
+  under the arch — per player: "image one for them fighting on the bridge"), Water/Riverbank →
+  `bg_water` (fighting in the river shallows), Fort/Gate/Throne → `bg_castle` (gate + Valden banners),
+  everything else → `bg_field` (forest clearing). Procedural sky/hills/platforms remain as fallback
+  until images load; painted scenes replace platform art with soft contact shadows. Fighters' ground
+  line (y=418) lands on each painting's ground plane — verified on all four.
+- **Garrett General battle strips regenerated** (the standing "under the floor"/javelin-cut debt):
+  new full-body sources with real margins — regular attack on a checkerboard bg, crit on black. New
+  cut-line extractor (`strips2.py`): thresholded column occupancy (drop-shadows/motion streaks are
+  thin) → 11 runs each → cuts at the emptiest gap column (a bridging spear tapers to its tip at the
+  true boundary) → every opaque pixel assigned to an interval (lance tips can't be dropped), dominant
+  row-band trim (a baked 1px border line at the image bottom was hijacking the scale), body-median
+  anchored cells, 67px tall. `garrett_promoted.png` 671×67 (11×61), `garrett_promoted_crit.png`
+  1144×67 (11×104). Frame maps verified against bordered contact sheets AND live renders — the impact
+  star had glued to the recover pose's cell, so hit is the full-extension cell: regular
+  {idle:0,windup:4,swing:5,hit:6}, crit {idle:0,windup:3,swing:5,hit:6} (coil → streak-dash →
+  starburst-on-tip). Verified in live battle scene: idle/windup/swing/hit and crit dash + starburst all
+  full-body, feet on the deck, nothing clipped.
+- **Tobin walk sprite** replaced with the player's purple-mage 3×3 sheet (black-keyed, per-cell
+  bbox recentering, 48px cells → 144×144). Same SHEETS layout as before — drop-in. Verified on map.
+- `ASSET_VER`→38. Note: two more painted scenes from the same batch (riverside pool, distant-bridge
+  meadow) and walk sheets for Kael + Senna sit unused in Downloads if wanted later.
+
+## [v2.15.1] Centered/scaled General sprite · Riverbank terrain
+- **Walk-sprite centering**: measured per-frame content offsets — base Garrett was fine (−0.5px) but
+  `garrett_promoted` wobbled −3..+4.5px (the "slightly left") and `lyra_promoted` drifted −5..0.
+  Recentered every frame's content to its cell (all frames now within ±0.5px).
+- **"Smooshed" General**: added per-sheet `scale` support in `SHEETS` (drawUnit renders at
+  `SPRITE_H*scale`); `garrett_promoted` now draws 12% larger on the map.
+- **Riverbank terrain** (Ch.1, per player request): new impassable `k` "Riverbank" type for the river's
+  top edge (the painted bank hedge), row 7 converted to Water — river is now two tiles deep matching
+  the art, bridges span rows 5–8 so crossings are unchanged; `hardExtra` brigand moved (7,7)→(7,8) off
+  the new water. Verified: names/passability per row, all units valid, bridge path continuous.
+  `ASSET_VER`→37.
+
+## [v2.15.0] Chapter 1 painted map overlay
+Installed the player's painted Brookhollow map as `maps/ch1.png`. Grid-overlay audit: top half aligned
+with existing data (twin forts (6,2)/(7,2), dirt patch = road tiles, mounds (3,4)/(12,4)/(14,3), all
+tree clusters) but the bottom half sat one row lower — bridges reach row 8 in the art, and the
+mound/tower pairs + lower tree clumps are each a row down. Shifted rows 8–11 accordingly (bridge row
+8 added at cols 5/10; hills → row 9; forts → row 10; trees → row 11; one empty deploy-buffer row
+dropped). Verified in-game: overlay renders, bridge brigands stand on painted bridges, all units on
+passable art-matched tiles, deploy intact. (Art aspect 1.33 vs grid 1.14 — the horizontal squeeze
+reads fine in practice.)
+
+## [v2.14.4] New Great Lord crit strip
+Player regenerated Lyra's promoted crit in the new black-bg style (edges clean on all four sides).
+10 poses via component re-strip → 950×67; meta cols:10, idle:0/windup:2 overhead/swing:5 golden
+arc/hit:6 starburst-on-body. `ASSET_VER`→36. Ops fix: restrip.py's module-level batch (which had
+silently re-clobbered garrett_promoted and this very sheet on import — three times) is now guarded
+under `__main__`.
+
+## [v2.14.3] Top-left forest alignment fix
+Player caught a painted pine cluster at (3,1) reading as Plain. Cropped the painting's top-left with
+grid lines drawn at tile boundaries: upper pine cluster spans (2,1)-(3,1) — now Forest; lower cluster
+was offset in my data — moved from (2,2)-(3,2) to (1,2)-(2,2); (3,2) back to Plain. Verified in-game.
+Workflow note: future painted-map installs get a full grid-overlay audit before shipping tile data.
+
+## [v2.14.2] Prologue terrain matched to the painted map
+The painted overlay is now the source of truth for the prologue's tile data. Auto-classified the art
+per grid cell (canopy/road color detection was clean; the warm-olive mossy ruins defeated color
+classification — over-fired on dirt/trunks — so ruins were hand-placed from the painting). New
+**Ruins terrain type `r`** (def +1, avo +15, passable; distinct from indoor Pillars). Rewrote
+`PROLOGUE.map.tiles`: road drifts x6→x7 like the art, tree clusters and six ruin structures match.
+Verified in-game: the brigand the player flagged now stands in **Forest**, brigands/archers occupy
+ruins/forest cover, all units and deploy tiles passable, pathing intact. (Vurst's tile is now Plain —
+the old hill didn't exist in the art.) Same match-the-art pass will be needed per future painted map.
+
+## [v2.14.1] New Great Lord attack strip
+Player regenerated Lyra's promoted battle strip properly — black background, generous margins on all
+four sides, complete feet (edge audit: 0px touched). 9 poses, component re-strip → 765×67, meta
+cols:9 idle:0/windup:2 overhead/swing:4 strike/hit:6 starburst. (An import side-effect re-ran the
+restrip batch and clobbered garrett_promoted with the bad component variant — re-restored to uniform.
+Lesson: restrip.py's batch should be guarded under __main__.)
+
+## [v2.14.0] Painted map overlay (prologue)
+The player generated a hand-painted full-map render (ChatGPT) of the prologue from the TF_map export —
+one seamless sheet (winding road, tree clumps, mossy ruins, dark stone border). New overlay system:
+`assets/maps/<chapterId>.png`, when present, is drawn stretched to the exact grid (w·TS × h·TS) instead
+of per-tile art; tile data still drives all gameplay; chests/dynamic motifs draw on top; chapters
+without an overlay keep tile rendering (terrain PNGs retained as fallback). Preloaded per chapter.
+Verified in-game: prologue battle renders on the painted map, units/cursor/overlays on top, alignment
+matches the grid. To convert more chapters: generate from the TF_map_<id> exports → save as maps/<id>.png.
+
+## [v2.13.2] Universal component re-strip — full weapons in every frame
+Per player request ("whatever you did for Lyra's crit, do it for everyone"), built `restrip.py`: a
+universal battle-strip extractor — whole-strip connected-component analysis assigns each pose (body +
+attached weapon, even reaching across cell boundaries) to its frame by centroid; fused multi-pose blobs
+fall back to uniform cuts; frames are body-median-anchored in symmetric wide cells with a 2-3px bottom
+pad (lifts hems above the arena ground-line visual) + unsharp. Re-processed all six custom sheets:
+- **lyra_promoted** (fixes her cut regular attacks — extended swords now complete), lyra_crit,
+  lyra_promoted_crit, garrett_crit (thrust frame now has the FULL extended lance — was a floating
+  fragment), garrett_promoted_crit (starburst now overlaps the body) — all clean, verified via thumbs.
+- **garrett_promoted normal**: component method fails on its fused/drifting source — kept the uniform
+  slice + pad 3 + unsharp (regen still pending for feet/lance).
+Crit metas remapped to the new indices (garrett_crit swing→6, garrett_promoted_crit swing→5/hit→7).
+Verified live: Great Lord Lyra stands complete at the arena ground line beside the boss.
+
+## [v2.13.1] General battle-sheet forensics — source art is the culprit
+Player reported promo Garrett "under the floor" in fights and his model "cut" when throwing a javelin.
+Frozen-frame debugging (R.freeze mid-cine) + per-frame pixel forensics found BOTH are source-art flaws
+in the olive-checker Gemini strip (`5ccud6`):
+1. **No feet exist** — the source is bottom-cropped; figures run off the image edge mid-shin (bottom
+   rows are a solid 40px-wide cape/greave slab in every frame, n≈w, no leg taper). Anchored at the
+   engine baseline, the flat cut reads as "buried to the knees". Not recoverable by slicing.
+2. **Poses overflow their cells** — the extended-lance thrust/throw frames cross into neighboring
+   cells, so any straight cut truncates the lance (visible when throwShot holds those frames).
+   Attempted valley-cut and overlap-window component repacks — both fail because the strip's pose
+   spacing drifts AND poses touch; restored the clean uniform 12-slice (single figure per frame) with
+   the new unsharp pass. Legacy-sheet margin audit (all 21 battle sheets) ruled out baseline issues.
+Fix requires regenerating the strip; gave the player a prompt with explicit full-body + per-frame
+containment constraints. His crit strip shares the cropped-feet flaw (regen prompt provided too).
+
+## [v2.13.0] 48px tiles + sharpened General walk sprite
+Player feedback: Garrett's promoted walk model read blurry, and sprites felt too big for their tiles.
+- **TS 40 → 48**: map blocks are 20% bigger; sprites stay at `SPRITE_H`=48 (1:1 crisp) so characters
+  now sit *inside* a tile instead of overflowing it. Audited the codebase first — all map math, mouse
+  mapping (`eventTile`), overlays, cursor and camera are TS-relative (only unrelated FX used literal
+  40s). Terrain PNGs (40px) upscale 1.2× nearest-neighbor (smoothing already off), reads fine.
+  Verified live: mouse click maps exactly to tile (5,5), Ch.1 (now 768×672 > 566px viewport)
+  **scrolls vertically** and clamps correctly (cam.y 0 ↔ 106 = map−viewport), smaller maps still center.
+- **Garrett `walk/garrett_promoted.png` + token re-processed with a new `pngkit.unsharp` pass**
+  (3×3 unsharp mask on opaque RGB after the box downscale, amount 0.8): the ~7× downscale of his
+  ornate screenshot-source art was low-pass mushing the gold trim/plume/lion pauldron; details now pop.
+- Battle standees unaffected (fixed 120px height). The `TF_map_*.png` Gemini exports remain valid
+  (aspect unchanged; future map overlays get stretched to w·TS × h·TS regardless of TS).
+
+## [v2.12.2] Crit strips re-cut — no more sliced/vanishing models
+The reported "model is cut / Garrett looks funny" had three compounding causes, all fixed:
+1. **Uniform slicing cut through bodies** — the strips' poses drift off a perfect grid (Garrett-promoted's
+   worst cut crossed 59 ink rows). Replaced with **valley-seeking cuts**: each boundary slides (±42% of a
+   cell) to the local ink minimum, with pose counts pinned per sheet (13/10/11/11).
+2. **Bodies drifted sideways between frames** — cells were centered on the whole pose span (body+FX), so
+   wide-FX frames pushed the body off-center. Now each frame is **anchored on its body centroid (largest
+   connected component), dead-center in symmetric cells**, so the crit standee aligns exactly with the
+   normal strip and holds steady frame to frame.
+3. **Mapped frames without bodies** — some impact cells are artist-drawn burst-only or detached-lance
+   flourishes, so at the hit moment the character vanished. Remapped all four sheets to body-containing
+   frames via a 4-up (idle/windup/swing/hit) contact-sheet review: lyra 0/2/3/7 · lyra_promoted 0/5/6/11 ·
+   garrett 0/3/5/7 · garrett_promoted 0/2/4/9. Also killed screenshot bezel strips via a 14px source crop
+   + dark-tone key (they showed as a black line beside idle Lyra).
+Verified: all four maps within bounds + sheets load; live rigged crit with General Garrett flips
+`garrett_promoted` → `garrett_promoted_crit` mid-strike and back.
+
+## [v2.12.1] Crit animations complete — Lyra & Garrett, base + promoted
+Processed the remaining three crit strips in one pass (each with a different background type —
+plain white ChatGPT, black-band-in-white-letterbox ChatGPT, cream screenshot with bezel-crop —
+handled by per-source `is_bg` + letterbox trim + min-cut-ink uniform split + intruder cleanup):
+- `battle/lyra_crit.png` (9 fr) — Lord quickdraw dash-through slash (idle:0/windup:2/swing:3/hit:6)
+- `battle/garrett_crit.png` (11 fr) — Knight braced double thrust, dust & starburst (0/3/5/6)
+- `battle/garrett_promoted_crit.png` (11 fr) — General gold-spiral lance, starburst (0/3/5/6)
+All four crit sheets verified resolvable in-game; rigged a crit with base-Knight Garrett in a live
+battle — resolver samples show `garrett` → `garrett_crit` during the crit strike and back.
+*(Also: the user asked about AI music — recommended Suno/Udio/AIVA with prompts; no audio files have
+landed yet. A screenshot-of-the-render workflow is now the proven way to capture clean strips when
+Gemini downloads come out fog-ghosted.)*
+
+## [v2.12.0] Critical-hit battle animations (Lyra Great Lord)
+New **crit-sheet system**: `battle/<id>_crit.png` + a `BATTLE_META['<id>_crit']` entry now play
+instead of the normal strip when a strike crits. Implementation: a shared `BA.standeeIdFor(f)`
+resolver (promoted → character → class, `+_crit` while `f._critAnim` is set) now drives BOTH the
+image pick in `drawFighter` and the meta pick in `drawStandee` (previously duplicated logic);
+`strike(ev)` sets/clears `_critAnim` around the choreography, stacking with the existing crit
+cut-in/flash/shake. Crit variants preloaded for all roster ids (base + promoted).
+First sheet: **Lyra Great Lord crit** — the user's clean 1537×127 screenshot strip (the Gemini
+download was fog-ghosted; screenshots of clean renders work great), white-keyed, sliced by
+minimal-cut-ink uniform split (N=13 scored 289 vs 561+ for 11/12/14 — FX arcs bridge zero-gap
+detection), intruder-cleaned, repacked at 67px → `battle/lyra_promoted_crit.png` (819×67, 13 frames;
+idle:0/windup:5/swing:7/hit:9 starburst). Verified live: rigged RNG.d100→0 in a real battle,
+sampled the scene mid-strike — resolver returns `lyra_promoted_crit` exactly while the crit strike
+runs, normal strip otherwise. *Garrett's crit strip still needs to be saved to Downloads (pasted
+only). GBA-skin experiment (fonts/windows/dither) was built, rejected by the player, and fully
+reverted via git before this work.*
+
 ## [v2.11.1] Story-lean loadouts in normal mode
 Non-build campaigns now start units with story-appropriate kits (`LEAN_KIT` + `applyStoryKit` in
 `recruitUnit`/`convertToPlayer`): signature weapon, one backup, a vulnerary — e.g. Lyra

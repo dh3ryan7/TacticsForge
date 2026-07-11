@@ -116,6 +116,11 @@
   .btn.gold{background:linear-gradient(#f2c14e,#d49a23);color:#241a06;border-color:#caa137;}
   .btn.sm{padding:7px 12px;font-size:12px;}
   #title .foot{position:absolute;bottom:14px;color:#55617d;font-size:11px;}
+  #title video#titleVid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;display:none;pointer-events:none;}
+  #title .scrim{position:absolute;inset:0;z-index:0;pointer-events:none;display:none;
+    background:linear-gradient(rgba(7,11,19,.20), rgba(7,11,19,.05) 35%, rgba(7,11,19,.45) 90%);}
+  #title h1,#title .sub,#title .menu{position:relative;z-index:1;}
+  #title .foot{z-index:1;}   /* stays position:absolute from the rule above */
 
   /* World map / chapter select */
   #world{position:absolute;inset:0;z-index:55;background:
@@ -278,10 +283,12 @@
     </div>
 
     <div id="title">
+      <video id="titleVid" muted loop playsinline preload="auto" aria-hidden="true"></video>
+      <div class="scrim" id="titleScrim"></div>
       <h1>TACTICS<span style="color:#39c5bb">FORGE</span></h1>
       <div class="sub">Embers of Valden</div>
       <div class="menu" id="titleMenu"></div>
-      <div class="foot">Mouse or keyboard · single offline file &nbsp;•&nbsp; <b style="color:#7fa8d8">build v2.11.1 — story-lean loadouts in normal mode</b></div>
+      <div class="foot">Mouse or keyboard · single offline file &nbsp;•&nbsp; <b style="color:#7fa8d8">build v2.20.1 — new title track · Garrett crit scale matched · idle fixes</b></div>
     </div>
 
     <div id="modal"><div class="card"><h2 id="mTitle"></h2><div class="bd" id="mBody"></div>
@@ -398,6 +405,8 @@ const TERRAIN={
   'T':{name:'Throne', c:{foot:1,horse:1,armor:1}, def:3,avo:30,heal:0.3,col:'#6b5a86',col2:'#7d6a9c'},
   'v':{name:'Village',c:{foot:1,horse:1,armor:1}, def:1,avo:10,heal:0,col:'#8a6a44',col2:'#9a7850'},
   'p':{name:'Pillar', c:{foot:1,horse:1,armor:1}, def:1,avo:20,heal:0,col:'#5e5e68',col2:'#6e6e78'},
+  'r':{name:'Ruins',  c:{foot:1,horse:1,armor:1}, def:1,avo:15,heal:0,col:'#6a6555',col2:'#787260'},
+  'k':{name:'Riverbank',c:{foot:INF,horse:INF,armor:INF}, def:0,avo:0,heal:0,col:'#3a5a44',col2:'#2f6a80',liquid:true},
   'b':{name:'Bridge', c:{foot:1,horse:1,armor:1}, def:0,avo:0,heal:0,col:'#9a8a6a',col2:'#a89878'},
   'c':{name:'Chest',  c:{foot:1,horse:1,armor:1}, def:0,avo:0,heal:0,col:'#5e5648',col2:'#6a6252'},
   '~':{name:'Water',  c:{foot:INF,horse:INF,armor:INF}, def:0,avo:0,heal:0,col:'#2a4a78',col2:'#335a8c',liquid:true},
@@ -499,6 +508,9 @@ const ITEMS={
 function mkItem(id){ const b=ITEMS[id]; if(!b)return null; return Object.assign({id},b,{uses:b.uses||1}); }
 
 /* SKILLS — id keyed. kind: passive | proc(combat) | turn(start). */
+/* Master switch: skills are authored in the data below (templates/classes/bosses keep their lists)
+   but NO unit receives any skill while this is false. Flip to true to restore them everywhere. */
+const SKILLS_ENABLED=false;
 const SKILLS={
   sol:{name:'Sol',desc:'Skl% chance to heal HP equal to half damage dealt.',color:'#ff9d3b'},
   luna:{name:'Luna',desc:'Skl% chance to halve the target\'s Def/Res this hit.',color:'#b07cff'},
@@ -663,7 +675,7 @@ function makeUnit(tpl,faction){
     growths: tpl.growths || Object.assign({},classGrow(cls)),
     items:(tpl.items||[]).map(id=> WEAPONS[id]?mkWeapon(id):mkItem(id)).filter(Boolean),
     equipIdx:0, movBonus:tpl.movBonus||0,
-    wexp:{}, skills:[...(tpl.skills||[]), ...(classOf(cls).innate||[])],
+    wexp:{}, skills:SKILLS_ENABLED?[...(tpl.skills||[]), ...(classOf(cls).innate||[])]:[],
     x:tpl.x??0, y:tpl.y??0, acted:false, hasMoved:false,
     statuses:{}, supports:tpl.supports?deepCopy(tpl.supports):[],
     isBoss:!!tpl.isBoss, isLord:!!tpl.isLord, portrait:tpl.portrait||cls,
@@ -775,7 +787,7 @@ function promote(u,targetId){
   u.maxhp=u.base.hp; u.hp=Math.min(u.maxhp, u.hp + (u.base.hp-before.hp));
   // inherit new weapon ranks at E for newly usable types
   nc.weapons.forEach(t=>{ if(u.wexp[t]==null) u.wexp[t]=RANK_EXP['E']+1; });
-  if(nc.innate) nc.innate.forEach(s=>{ if(!u.skills.includes(s)) u.skills.push(s); });
+  if(SKILLS_ENABLED && nc.innate) nc.innate.forEach(s=>{ if(!u.skills.includes(s)) u.skills.push(s); });
   const gains={}; STATS.forEach(s=> gains[s]=u.base[s]-before[s]);
   equipBest(u);
   return {gains, newClass:target};
@@ -1234,13 +1246,13 @@ const PROLOGUE={
   intro:'Valden has fallen. On the night road south, a princess and a single knight flee the burning capital — and the king’s highway belongs to wolves now.',
   map:{w:12,h:10,tiles:[
     "############",
-    "#..f.._..f.#",
-    "#.f..h_....#",
-    "#...f._..f.#",
-    "#.....__...#",
-    "#..f..._.f.#",
-    "#....f._...#",
-    "#f....._..f#",
+    "#rff.._..ff#",
+    "#ff..._..ff#",
+    "#..rr._..rr#",
+    "#ff.r.__...#",
+    "#..fff._fff#",
+    "#rrf.ff_.rr#",
+    "#f..rr._..f#",
     "#......_...#",
     "############",
   ]},
@@ -1280,18 +1292,18 @@ const CH1={
     "#.....__......h#",
     "#..h........h..#",
     "#....b....b....#",
+    "#kkkkbkkkkbkkkk#",
     "#~~~~b~~~~b~~~~#",
     "#....b....b....#",
     "#..h........h..#",
     "#..F........F..#",
     "#....f....f....#",
     "#..............#",
-    "#..............#",
     "################",
   ]},
   deploy:{tiles:[{x:7,y:12},{x:6,y:12},{x:8,y:12},{x:5,y:12},{x:9,y:12},{x:10,y:12},{x:6,y:11},{x:9,y:11}]},
   forced:['lyra','garrett'], joins:['kael','senna','elwyn','tobin'],
-  hardExtra:E('brigand',3,7,7,{ai:{behavior:'aggressive'},items:['iron_axe']}),
+  hardExtra:E('brigand',3,7,8,{ai:{behavior:'aggressive'},items:['iron_axe']}),
   enemies:[
     E('brigand',5,7,2,{isBoss:true,name:'Garrok',templateId:'garrok',items:['killer_axe','vulnerary'],ranks:{axe:'C'},ai:{behavior:'boss'},drop:'steel_axe'}),
     E('archer',3,8,3,{ai:{behavior:'guard'},items:['iron_bow']}),
@@ -1316,7 +1328,7 @@ const CH1={
   ],
 };
 /* ============================ SECTION 8 — RENDERER ===================================== */
-const TS=40, VIEW_Y=34;
+const TS=48, VIEW_Y=34;   // 48px tiles: sprites (SPRITE_H=48) fit inside a block instead of overflowing it
 const cv=$('#cv'), ctx=cv.getContext('2d');
 const FCOL={
   player:{ring:'#3f7be0',fill:'#9fc0ff',fill2:'#5f86d8',badge:'#2f6bd6',letter:'A'},
@@ -1367,6 +1379,14 @@ const R={
     if(this.flashA>0){ ctx.fillStyle=this.flashCol; ctx.globalAlpha=this.flashA; ctx.fillRect(0,0,cv.width,cv.height); ctx.globalAlpha=1; }
   },
   drawTerrain(){
+    // one painted sheet for the whole map (assets/maps/<chapterId>.png) replaces per-tile art;
+    // the tile grid underneath still drives all gameplay. Dynamic objects (chests) draw on top.
+    const ov=(B&&B.chapter)?ASSETS.img('maps/'+B.chapter.id+'.png'):null;
+    if(ov){ const sm2=ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled=true;
+      ctx.drawImage(ov,0,0,ov.width,ov.height,0,0,B.w*TS,B.h*TS);
+      ctx.imageSmoothingEnabled=sm2;
+      if(B.chests) for(const c of B.chests) this.drawTerrainMotif('c',terrainAt('c'),c.x*TS,c.y*TS,c.x,c.y);
+      return; }
     const sm=ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled=false;   // crisp tile upscale
     for(let y=0;y<B.h;y++) for(let x=0;x<B.w;x++){
       const ch=B.map[y][x], t=terrainAt(ch), px=x*TS, py=y*TS;
@@ -1576,7 +1596,7 @@ function difficultyBump(u){
   if(G.difficulty!=='hard'||u.faction!=='enemy') return;
   // Hard: enemies a touch stronger & sometimes higher level
   STATS.forEach(s=>{ if(s==='hp') u.base.hp=Math.round(u.base.hp*1.12); else if(['str','skl','spd','def'].includes(s)) u.base[s]+=1; });
-  if(u.isBoss && !(u.skills||[]).length){ const sk=_HARD_BOSS_SKILL[u.cls]; if(sk) u.skills.push(sk); }
+  if(SKILLS_ENABLED && u.isBoss && !(u.skills||[]).length){ const sk=_HARD_BOSS_SKILL[u.cls]; if(sk) u.skills.push(sk); }
   if(!u.isBoss && classOf(u.cls).tier===2){ u.base.skl+=1; u.base.spd+=1; }
   u.maxhp=u.base.hp=clamp(u.base.hp,1,statCapOf(u,'hp')); u.hp=u.maxhp;
   STATS.forEach(s=>u.base[s]=clamp(u.base[s],0,statCapOf(u,s)));
@@ -2725,7 +2745,7 @@ function cxClassDetail(id){
     : (from ? `<tr><td>Promotes from</td><td><span class="cx-jump" data-cls="${from}">${CLASSES[from].name}</span></td></tr>`
             : `<tr><td>Promotion</td><td>—</td></tr>`);
   const traits=[ c.canHeal?'Uses staves to heal':null, c.canSteal?'Can steal':null,
-    (c.innate||[]).length?'Innate: '+c.innate.map(s=>SKILLS[s]?SKILLS[s].name:s).join(', '):null,
+    (SKILLS_ENABLED&&(c.innate||[]).length)?'Innate: '+c.innate.map(s=>SKILLS[s]?SKILLS[s].name:s).join(', '):null,
     c.move==='fly'?'Ignores terrain · weak to bows':null,
     (c.tags||[]).includes('armor')?'Weak to armorslayers':null,
     (c.tags||[]).includes('cavalry')?'Weak to horseslayers':null ].filter(Boolean).join(' · ')||'—';
@@ -2780,9 +2800,25 @@ function openUnitDetail(u){
     const rk=s.rank||0, next=rk>=3?null:CX_SUPPT[rk];
     return `<div class="cx-irow"><span style="flex:1">${nm}</span><b style="color:${rk?'var(--gold)':'var(--dim)'}">${CX_RANKL[rk]}</b><span class="cx-use">${next!=null?(s.points||0)+'/'+next+' pts':'MAX'}</span></div>`;
   }).join('');
+  // character portrait in the header when the art exists (promoted art wins), else the class icon
+  const _pid=promoBase(u);
+  const _prel=(_pid?ASSETS.src('portraits/'+_pid+'.png'):null)||(u.templateId?ASSETS.src('portraits/'+u.templateId+'.png'):null);
+  const portHTML=_prel?`<img src="${_prel}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:center top;border-radius:7px">`:classIconHTML(u.cls,42);
+  // standalone combat numbers with the equipped weapon (engine formulas minus situational terms)
+  const _cd=eq?WEAPONS[eq.id]:null, _mag=_cd?isMagic(_cd.type):false;
+  const _cell=(k,v)=>`<div style="display:flex;flex-direction:column;align-items:center;background:#1b2438;border-radius:5px;padding:3px 0 4px"><i style="color:var(--dim);font-size:9px;font-style:normal;letter-spacing:.5px">${k}</i><b style="font-size:13px">${v}</b></div>`;
+  const combatHTML=_cd
+    ?`<div class="cx-h">Combat · ${_cd.name}</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
+       ${_cell('ATK',(_mag?getStat(u,'mag'):getStat(u,'str'))+_cd.mt)}
+       ${_cell('HIT',_cd.hit+getStat(u,'skl')*2+Math.floor(getStat(u,'lck')/2))}
+       ${_cell('CRIT',_cd.crit+Math.floor(getStat(u,'skl')/2)+classCrit(u))}
+       ${_cell('AVO',atkSpd(u)*2+getStat(u,'lck')+classAvo(u))}
+       ${_cell('AS',atkSpd(u))}
+       ${_cell('RNG',_cd.range[0]===_cd.range[1]?String(_cd.range[0]):_cd.range.join('–'))}</div>`
+    :`<div class="cx-h">Combat</div><div class="cx-note" style="margin-top:2px">no weapon equipped</div>`;
   modalShow(`Unit Report — ${u.name}`,`
     <div class="cx-hd">
-      <div class="cx-port" style="background:${fc.fill2};border-color:${fc.ring}">${classIconHTML(u.cls,42)}</div>
+      <div class="cx-port" style="background:${fc.fill2};border-color:${fc.ring}${_prel?';width:64px;height:64px;padding:0;overflow:hidden':''}">${portHTML}</div>
       <div><div class="cx-nm" style="color:${fc.ring}">${u.name}${u.isLord?' ♛':''}${u.isBoss?' ★':''}</div>
         <div class="cx-sub">${c.name} · Lv ${u.level} · ${CX_MOVE[c.move]||cap(c.move)} · MOV ${getStat(u,'mov')} · CON ${getStat(u,'con')}</div></div>
       <div class="cx-hpnum">${u.hp}<span>/${u.maxhp} HP</span></div>
@@ -2799,6 +2835,7 @@ function openUnitDetail(u){
         ${c.weapons.map(rankRow).join('')}
       </div>
       <div>
+        ${combatHTML}
         <div class="cx-h">Inventory (${u.items.length}/6)</div>${inv}
         <div class="cx-h">Skills</div>${sks}
         ${sups?`<div class="cx-h">Supports</div>${sups}`:''}
@@ -2825,6 +2862,11 @@ function loadFromObject(o,silent){
   G.completed=o.completed||[]; G.deaths=o.deaths||[]; G.showThreatDefault=!!o.showThreatDefault;
   G.convoy=(o.convoy||[]).map(x=>Object.assign({},x));
   G.roster=(o.roster||[]).map(x=>JSON.parse(JSON.stringify(x)));
+  // skills are rebuilt from authored data, never trusted from the save: saves written while the
+  // switch was off carry [] — reconstructing makes flipping SKILLS_ENABLED back on retroactive
+  G.roster.forEach(u=>{ u.skills = SKILLS_ENABLED
+    ? [...new Set([ ...((u.templateId&&ROSTER[u.templateId]&&ROSTER[u.templateId].skills)||[]), ...(classOf(u.cls).innate||[]) ])]
+    : []; });
   _uid=Math.max(o.uidCounter||1, ...(G.roster.map(u=>u.uid+1).concat(1)));
   G._fallen=[];
   if(!silent){ B=null; openWorld(); }
@@ -2849,7 +2891,7 @@ function loadFull(o){
         reinfDone:bt.reinfDone||{}, recruitedThisChapter:bt.recruited||[], showThreat:!!bt.showThreat, hideCursor:false,
         chests:bt.chests||((ch.chests||[]).map(c=>Object.assign({},c,{opened:false}))) };
     bt.players.forEach(uid=>{ const u=G.roster.find(r=>r.uid===uid); if(u){ u.rx=u.x;u.ry=u.y;u._fade=1;u._flash=0;u.ax=u.ay=0; B.units.push(u);} });
-    bt.others.forEach(c=>{ c.rx=c.x;c.ry=c.y;c._fade=1;c._flash=0;c.ax=c.ay=0; if(c.ai&&c.ai.provoked==null)c.ai.provoked=false; B.units.push(c); });
+    bt.others.forEach(c=>{ c.rx=c.x;c.ry=c.y;c._fade=1;c._flash=0;c.ax=c.ay=0; if(c.ai&&c.ai.provoked==null)c.ai.provoked=false; if(!SKILLS_ENABLED)c.skills=[]; B.units.push(c); });
     G.scene='battle'; $('#world').style.display='none'; hide('#title'); show('#topbar'); R.focus(B.cursor.x,B.cursor.y,true);
     G._chapterSnapshot=G._chapterSnapshot||serializeGame();
     updateHUD(); beginPlayerPhase(false); toast('Battle resumed at your phase','good');
@@ -2937,7 +2979,20 @@ function loadOpts(){ try{ const o=JSON.parse(localStorage.getItem('tf_opts')||'n
 window.addEventListener('keydown',e=>{ if(e.key==='Shift'||e.key===' ')window._ffHold=true; });
 window.addEventListener('keyup',e=>{ if(e.key==='Shift'||e.key===' ')window._ffHold=false; });
 window.addEventListener('blur',()=>{ window._ffHold=false; });
-function boot(){ loadOpts(); ensureDlgPorts(); setupHudButtons(); fitStage(); requestAnimationFrame(loop);
+function initTitleBg(){   // animated title backdrop (mp4) over a painted still; both fall back gracefully
+  const t=$('#title'), v=$('#titleVid'), s=$('#titleScrim'); if(!t) return;
+  t.style.backgroundImage='radial-gradient(900px 500px at 50% 30%, rgba(22,35,63,.30), rgba(7,11,19,.72) 78%), url(assets/title_bg.png?v='+ASSET_VER+')';
+  t.style.backgroundSize='cover'; t.style.backgroundPosition='center';
+  if(!v) return;
+  v.src='assets/title_bg.mp4?v='+ASSET_VER;
+  v.addEventListener('loadeddata',()=>{ v.style.display='block'; if(s)s.style.display='block'; v.play().catch(()=>{}); });
+  v.addEventListener('error',()=>{ v.style.display='none'; if(s)s.style.display='none'; });
+  setInterval(()=>{ if(!v.src||v.style.display==='none') return;   // run only while the title is actually visible (saves CPU in battle/credits)
+    const on=(typeof G!=='undefined'&&G.scene==='title'&&t.getBoundingClientRect().width>0);
+    if(on&&v.paused) v.play().catch(()=>{});
+    else if(!on&&!v.paused) v.pause(); },400);
+}
+function boot(){ loadOpts(); ensureDlgPorts(); setupHudButtons(); fitStage(); initTitleBg(); requestAnimationFrame(loop);
   if(typeof preloadUserArt==='function') preloadUserArt();   // user PNGs ready before first use
   gotoTitle(); }
 /* ============================ SECTION 11.5 — FE-STYLE BATTLE SCENE ===================== */
@@ -2964,6 +3019,7 @@ const BA={
     const leftU=(att.faction==='enemy')?def:att, rightU=(leftU===att)?def:att;
     const lHp=(leftU===att)?aStart:dStart, rHp=(rightU===att)?aStart:dStart;
     this.terrain=terrainAt(mapChar(def.x,def.y)); this.pal=this.palette(this.terrain);
+    this.bgImg=ASSETS.img('battle/'+this.bgFor(this.terrain)+'.png');   // painted backdrop (null until loaded -> procedural fallback)
     this.L=this.mkFighter(leftU,300,418,+1,lHp);
     this.R=this.mkFighter(rightU,660,418,-1,rHp);
     this.L.fc=fcPre?((leftU===att)?fcPre.a:fcPre.counter):null;   // attacker side: fcPre.a; defender side: counter (null = can't reply)
@@ -2996,6 +3052,7 @@ const BA={
     const striker=(ev.attacker===this.L.unit)?this.L:this.R, target=(striker===this.L)?this.R:this.L;
     const dir=striker.side, wt=ev.wtype, cls=classOf(striker.unit.cls);
     if(ev.crit) this.flashCol='#fff';
+    striker._critAnim=!!ev.crit;
     striker.busy=true;
     if(ev.crit) await this.critCutIn(striker);
     if((wt==='lance'||wt==='axe') && (this.dist||1)>=2){ await this.throwShot(ev,striker,target,dir); }   // javelin / hand axe: actually thrown
@@ -3003,7 +3060,7 @@ const BA={
     else if(isMagic(wt)) await this.castSpell(ev,striker,target,dir);
     else if(wt==='lance'){ striker.thrustMode=true; await this.thrust(ev,striker,target,dir, cls.move==='horse'); striker.thrustMode=false; }
     else await this.meleeSwing(ev,striker,target,dir, wt==='axe', cls);
-    striker.lunge=striker.lean=striker.arm=striker.crouch=0; striker.busy=false;
+    striker.lunge=striker.lean=striker.arm=striker.crouch=0; striker.busy=false; striker._critAnim=false;
     await wait(ev.killed?40:100);
   },
   async meleeSwing(ev,striker,target,dir,axe,cls){
@@ -3156,6 +3213,13 @@ const BA={
     ctx.font='bold 13px Segoe UI'; ctx.fillStyle='#ff8a82'; ctx.fillText('— ENEMY COMMANDER —',0,30);
     ctx.restore();
   },
+  bgFor(t){   // painted battle backdrop by the defender's terrain (assets/battle/bg_*.png)
+    const n=t?t.name:'Plain';
+    if(n==='Bridge') return 'bg_bridge';
+    if(n==='Water'||n==='Riverbank') return 'bg_water';
+    if(n==='Fort'||n==='Gate'||n==='Throne') return 'bg_castle';
+    return 'bg_field';
+  },
   palette(t){
     const n=t?t.name:'Plain';
     if(n==='Forest') return {sky0:'#2a3a4a',sky1:'#3a5a44',hillFar:'#27402f',hillNear:'#1d3324',ground:'#26421f',ground2:'#1c3318',motif:'forest'};
@@ -3165,6 +3229,15 @@ const BA={
     return {sky0:'#2c3e58',sky1:'#6f8a72',hillFar:'#3a5840',hillNear:'#2c4632',ground:'#3f5d34',ground2:'#33502b',motif:'plain'};
   },
   drawBG(){
+    const bg=this.bgImg||(this.bgImg=ASSETS.img('battle/'+this.bgFor(this.terrain)+'.png'));
+    if(bg){   // painted full-scene backdrop: overscan past the frame so shake/zoom never shows an edge
+      const sm=ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled=true;
+      ctx.drawImage(bg,-60,-60,1080,720);
+      ctx.imageSmoothingEnabled=sm;
+      for(const f of [this.L,this.R]){ if(!f) continue;   // soft contact shadows replace the platform art
+        ctx.fillStyle='rgba(0,0,0,.20)'; ctx.beginPath(); ctx.ellipse(f.x,f.y+8,60,14,0,0,6.28); ctx.fill(); }
+      return;
+    }
     const p=this.pal;
     const g=ctx.createLinearGradient(0,0,0,430); g.addColorStop(0,p.sky0); g.addColorStop(1,p.sky1); ctx.fillStyle=g; ctx.fillRect(-60,0,1080,430);
     ctx.fillStyle=p.hillFar; this.hills(250,46,7,90);
@@ -3231,8 +3304,8 @@ const BA={
          c = {skin,hair,cloth,accent,armor,armorL,badge,mounted,flyer,robed,armoredCls}
        - helpers in scope: ctx, BA.drawHelm(port,accent,hair), shade(), clamp(), lerp(), R.t
        - mounted riders: mount + saddle offset already drawn/applied; draw rider from saddle up. */
-    const _pid=promoBase(f.unit);   // promoted → character → class
-    const standee=(typeof ASSETS!=='undefined')?(((_pid&&BATTLE_META[_pid]&&ASSETS.has('battle/'+_pid+'.png'))?ASSETS.img('battle/'+_pid+'.png'):null)||ASSETS.img('battle/'+(f.unit.templateId||'_')+'.png')||ASSETS.img('battle/'+f.unit.cls+'.png')):null;
+    const _sid=(typeof ASSETS!=='undefined')?this.standeeIdFor(f):null;   // promoted → character → class (+_crit during crit strikes)
+    const standee=_sid?ASSETS.img('battle/'+_sid+'.png'):null;
     const bodyFn=this.classBody[sprite];
     if(standee){ this.drawStandee(f, standee, sprite); }
     else if(bodyFn){
@@ -3470,9 +3543,12 @@ const BA={
 /* -------- Web Audio procedural chiptune MUSIC (own AudioContext; square lead + triangle bass + noise hats) -------- */
 const MUSIC=(()=>{
   let ac=null,master=null,noiseBuf=null,timer=null,bus=null,voices=null,cur=null,want=null;
-  let on=false,vol=0.14;   // OFF by default; a saved tf_music choice re-enables it for returning players
-  try{ const s=JSON.parse(localStorage.getItem('tf_music')||'{}'); if(typeof s.on==='boolean')on=s.on; if(typeof s.vol==='number')vol=Math.max(0,Math.min(1,s.vol)); }catch(e){}
-  function save(){ try{ localStorage.setItem('tf_music',JSON.stringify({on,vol})); }catch(e){} }
+  let on=true,vol=0.14;    // ON by default (first note plays on the first click/keypress — browser autoplay rule);
+                           // a saved tf_music choice from the Options menu still wins for returning players
+  /* pref key versioned (v2.19): stale saves from the off-by-default era are ignored once,
+     so every player hears the new title theme; a fresh Options choice persists as usual */
+  try{ const s=JSON.parse(localStorage.getItem('tf_music2')||'{}'); if(typeof s.on==='boolean')on=s.on; if(typeof s.vol==='number')vol=Math.max(0,Math.min(1,s.vol)); }catch(e){}
+  function save(){ try{ localStorage.setItem('tf_music2',JSON.stringify({on,vol})); }catch(e){} }
   function ensure(){ if(ac)return; try{
     ac=new (window.AudioContext||window.webkitAudioContext)();
     master=ac.createGain(); master.gain.value=vol; master.connect(ac.destination);
@@ -3482,10 +3558,13 @@ const MUSIC=(()=>{
   const hz=n=>440*Math.pow(2,(n-69)/12);
   /* Tracks as [MIDI semitone|null, beats] tables. Voices loop independently (lengths are exact bar multiples). */
   const TRACKS={
-    title:{bpm:92, // noble, mid-tempo — C major, 8 bars
-      lead:[[72,1],[76,1],[79,1.5],[76,.5],[74,1],[76,1],[72,2],[69,1],[72,1],[76,1.5],[74,.5],[72,1],[71,1],[67,2],[65,1],[69,1],[72,1.5],[71,.5],[69,1],[72,1],[74,2],[76,1],[74,1],[72,1],[71,1],[72,3],[null,1]],
-      bass:[[48,2],[55,2],[48,2],[55,2],[45,2],[52,2],[43,2],[50,2],[41,2],[48,2],[45,2],[52,2],[43,2],[47,2],[48,3],[null,1]],
-      hat:[[1,1],[1,1],[2,1],[1,1]]},
+    title:{bpm:128, leadWave:'sawtooth', // epic trailer opener — D minor, i–VI–III–VII, driving 16th ostinato
+      lead:[[74,1.5],[77,.5],[79,1],[81,3],[null,1],[81,.5],[82,.5],[81,1],[79,1],[77,1],[79,2],[77,1],[74,1],[null,1],[74,1.5],[77,.5],[79,1],[81,2],[84,2],[82,1],[81,1],[79,1],[77,1],[74,1],[72,1],[74,2],[null,1]],
+      arp:[[74,.25],[69,.25],[77,.25],[69,.25],[74,.25],[69,.25],[77,.25],[69,.25],[74,.25],[69,.25],[77,.25],[69,.25],[74,.25],[69,.25],[77,.25],[69,.25],[74,.25],[70,.25],[77,.25],[70,.25],[74,.25],[70,.25],[77,.25],[70,.25],[74,.25],[70,.25],[77,.25],[70,.25],[74,.25],[70,.25],[77,.25],[70,.25],[72,.25],[69,.25],[77,.25],[69,.25],[72,.25],[69,.25],[77,.25],[69,.25],[72,.25],[69,.25],[77,.25],[69,.25],[72,.25],[69,.25],[77,.25],[69,.25],[72,.25],[67,.25],[76,.25],[67,.25],[72,.25],[67,.25],[76,.25],[67,.25],[72,.25],[67,.25],[76,.25],[67,.25],[72,.25],[67,.25],[76,.25],[67,.25]],
+      bass:[[38,.5],[38,.5],[38,.5],[38,.5],[38,.5],[38,.5],[38,.5],[38,.5],[34,.5],[34,.5],[34,.5],[34,.5],[34,.5],[34,.5],[34,.5],[34,.5],[41,.5],[41,.5],[41,.5],[41,.5],[41,.5],[41,.5],[41,.5],[41,.5],[36,.5],[36,.5],[36,.5],[36,.5],[36,.5],[36,.5],[36,.5],[36,.5]],
+      pad:[[50,4],[46,4],[53,4],[48,4]],
+      kick:[[1,1]],
+      hat:[[null,.5],[1,.5],[2,.5],[1,.5]]},
     map:{bpm:116, // adventurous march — G major, 8 bars
       lead:[[67,.5],[67,.5],[71,1],[74,1],[71,1],[79,1],[76,1],[74,1],[71,1],[72,.5],[72,.5],[76,1],[74,1],[72,1],[71,1],[69,1],[67,2],[67,.5],[67,.5],[71,1],[74,1],[71,1],[79,1],[76,1],[74,1],[76,1],[79,.5],[78,.5],[76,1],[74,1],[76,1],[79,2],[74,1],[null,1]],
       bass:[[43,1],[50,1],[43,1],[50,1],[43,1],[50,1],[43,1],[50,1],[48,1],[55,1],[48,1],[55,1],[50,1],[57,1],[50,1],[45,1],[43,1],[50,1],[43,1],[50,1],[48,1],[55,1],[48,1],[55,1],[50,1],[57,1],[50,1],[45,1],[43,1],[50,1],[43,2]],
@@ -3517,6 +3596,25 @@ const MUSIC=(()=>{
     g.gain.setValueAtTime(v,t); g.gain.exponentialRampToValueAtTime(0.0001,t+d);
     n.connect(f); f.connect(g); g.connect(dest); n.start(t); n.stop(t+d+0.01);
   }
+  function kick(t,dest){ // punchy sine-drop kick
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.type='sine'; o.frequency.setValueAtTime(150,t); o.frequency.exponentialRampToValueAtTime(42,t+0.11);
+    g.gain.setValueAtTime(0.55,t); g.gain.exponentialRampToValueAtTime(0.0001,t+0.16);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t+0.18);
+  }
+  function padChord(n,t,d,dest){ // detuned saw stack on root+5th+octave through a lowpass — epic string bed
+    const f=ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value=1100; f.Q.value=0.6;
+    const g=ac.createGain();
+    g.gain.setValueAtTime(0.0001,t); g.gain.linearRampToValueAtTime(0.10,t+Math.min(0.35,d*0.3));
+    g.gain.setValueAtTime(0.10,Math.max(t+0.4,t+d-0.35)); g.gain.linearRampToValueAtTime(0.0001,t+d);
+    f.connect(g); g.connect(dest);
+    for(const off of [0,7,12]) for(const det of [-5,5]){
+      const o=ac.createOscillator(); o.type='sawtooth';
+      o.frequency.setValueAtTime(hz(n+off),t); o.detune.setValueAtTime(det,t);
+      const og=ac.createGain(); og.gain.value=0.34; o.connect(og); og.connect(f);
+      o.start(t); o.stop(t+d+0.05);
+    }
+  }
   function fadeBus(b,f){ if(!b)return; const t=ac.currentTime;
     b.gain.cancelScheduledValues(t); b.gain.setValueAtTime(Math.max(0.0001,b.gain.value),t);
     b.gain.linearRampToValueAtTime(0.0001,t+f); setTimeout(()=>{ try{b.disconnect();}catch(e){} },f*1000+250); }
@@ -3525,12 +3623,16 @@ const MUSIC=(()=>{
     fadeBus(bus,0.25); // crossfade out whatever was playing
     bus=ac.createGain(); bus.gain.setValueAtTime(0.0001,ac.currentTime);
     bus.gain.linearRampToValueAtTime(1,ac.currentTime+0.25); bus.connect(master);
-    const t0=ac.currentTime+0.12, spb=60/tr.bpm, b=bus;
-    voices=[
-      {seq:tr.lead,spb,i:0,t:t0,f:(n,tt,d)=>note('square',n,tt,Math.max(0.05,d*0.92),0.20,b)},
-      {seq:tr.bass,spb,i:0,t:t0,f:(n,tt,d)=>note('triangle',n,tt,Math.max(0.05,d*0.96),0.50,b)},
-      {seq:tr.hat,spb,i:0,t:t0,f:(k,tt,d)=>hat(k,tt,b)},
-    ];
+    const t0=ac.currentTime+0.12, spb=60/tr.bpm, b=bus, lw=tr.leadWave||'square';
+    const MKV={ // any subset of these voice keys may appear in a track
+      lead:(n,tt,d)=>note(lw,n,tt,Math.max(0.05,d*0.92),lw==='sawtooth'?0.15:0.20,b),
+      arp:(n,tt,d)=>note('square',n,tt,Math.max(0.04,d*0.85),0.075,b),
+      bass:(n,tt,d)=>note('triangle',n,tt,Math.max(0.05,d*0.96),0.50,b),
+      pad:(n,tt,d)=>padChord(n,tt,d,b),
+      kick:(k,tt,d)=>kick(tt,b),
+      hat:(k,tt,d)=>hat(k,tt,b),
+    };
+    voices=Object.keys(MKV).filter(k=>tr[k]).map(k=>({seq:tr[k],spb,i:0,t:t0,f:MKV[k]}));
     cur=name; if(!timer)timer=setInterval(tick,90);
   }
   function tick(){ // lookahead scheduler: queue notes ~0.15s ahead of the audio clock
@@ -3541,22 +3643,51 @@ const MUSIC=(()=>{
         if(st[0]!=null&&v.t>now-0.03)v.f(st[0],v.t,d); // skip (don't burst) notes missed while tab was throttled
         v.t+=d; v.i++; } }
   }
+  /* ---- optional streamed tracks: drop assets/music/<name>.mp3 (title/map/battle/enemy/boss) and it
+     replaces the synthesized version of that track automatically (404 -> synth fallback, probed once). ---- */
+  let fileEl=null; const fileState={};   // name -> 'ok' | 'dead' | 'probing'
+  const fileUrl=name=>'assets/music/'+name+'.mp3'+(typeof ASSET_VER!=='undefined'?'?v='+ASSET_VER:'');
+  const fileVol=()=>Math.min(1,vol*2.6);  // produced audio reads quieter than raw oscillators
+  function fadeEl(el,target,secs){ const steps=12; let i=0;
+    const iv=setInterval(()=>{ i++; el.volume=Math.min(1,target*i/steps); if(i>=steps)clearInterval(iv); },Math.max(16,secs*1000/steps)); }
+  function stopFile(fade){ const el=fileEl; if(!el)return; fileEl=null;
+    const v0=el.volume, steps=10; let i=0;
+    const iv=setInterval(()=>{ i++; el.volume=Math.max(0,v0*(1-i/steps)); if(i>=steps){ clearInterval(iv); try{el.pause();}catch(e){} } },Math.max(16,(fade||0.25)*1000/steps)); }
+  function stopSynth(fade){ voices=null;
+    if(timer){ clearInterval(timer); timer=null; }
+    if(ac&&bus){ fadeBus(bus,Math.max(0.02,fade||0.25)); bus=null; } }
+  function playFile(name){
+    const el=new Audio(fileUrl(name)); el.loop=true; el.volume=fileVol();
+    el.play().catch(()=>{ if(want===name&&on) startTrack(name); });  // transient block -> synth, no dead-marking
+    fileEl=el; cur=name; }
+  function probeFile(name){
+    fileState[name]='probing';
+    const el=new Audio(); el.preload='auto';
+    el.oncanplaythrough=()=>{ if(fileState[name]!=='probing')return; fileState[name]='ok';
+      if(want===name&&on&&ac&&ac.state==='running'){ stopSynth(0.35); el.loop=true; el.volume=0;
+        el.play().then(()=>{ if(want!==name||!on){ try{el.pause();}catch(e){} return; }   // stop()/off landed mid-swap
+          fileEl=el; fadeEl(el,fileVol(),0.5); }).catch(()=>{}); } };
+    el.onerror=()=>{ fileState[name]='dead'; };
+    el.src=fileUrl(name); }
+  function begin(name){
+    stopFile(0.2);
+    if(fileState[name]==='ok'){ stopSynth(0.2); playFile(name); return; }
+    startTrack(name);                                  // synth immediately (no gap)...
+    if(fileState[name]===undefined) probeFile(name); } // ...and hot-swap to the mp3 if one exists
   const api={
     play(name){ if(!TRACKS[name])return; want=name;
       if(!on)return; ensure(); if(!ac)return;
       if(ac.state!=='running'){ api.resume(); return; } // remembered; starts once the context unlocks
-      if(cur===name&&voices)return; // already playing that track
-      startTrack(name); },
-    stop(fade){ want=null; cur=null; voices=null;
-      if(timer){ clearInterval(timer); timer=null; }
-      if(ac&&bus){ fadeBus(bus,Math.max(0.02,fade||0.25)); bus=null; } },
+      if(cur===name&&(voices||fileEl))return; // already playing that track
+      begin(name); },
+    stop(fade){ want=null; cur=null; stopSynth(fade); stopFile(fade); },
     resume(){ if(!on||!want)return; ensure(); if(!ac)return;
-      if(ac.state==='suspended') ac.resume().then(()=>{ if(on&&want&&ac.state==='running'&&(cur!==want||!voices))startTrack(want); }).catch(()=>{});
-      else if(cur!==want||!voices) startTrack(want); },
+      if(ac.state==='suspended') ac.resume().then(()=>{ if(on&&want&&ac.state==='running'&&(cur!==want||(!voices&&!fileEl)))begin(want); }).catch(()=>{});
+      else if(cur!==want||(!voices&&!fileEl)) begin(want); },
     setOn(v){ v=!!v; if(v===on)return; on=v; save();
       if(!on){ const w=want; api.stop(0.15); want=w; } else api.resume(); },
     isOn(){ return on; },
-    setVolume(v){ vol=Math.max(0,Math.min(1,+v||0)); save(); if(master)master.gain.setTargetAtTime(vol,ac.currentTime,0.05); },
+    setVolume(v){ vol=Math.max(0,Math.min(1,+v||0)); save(); if(master)master.gain.setTargetAtTime(vol,ac.currentTime,0.05); if(fileEl)fileEl.volume=fileVol(); },
     volume(){ return vol; },
   };
   /* allowed top-level side effect: unlock audio on first user gesture (browser autoplay policy) */
@@ -4099,7 +4230,7 @@ function startPromotion(u,item,onDone){
   const opts=promoOptionsOf(u);
   if(!opts.length){ onDone&&onDone(false); return; }
   const blurb={great_lord:'The rightful ruler, sword and lance.',hero:'Balanced master of sword and axe.',vanguard:'Relentless sword-and-axe bruiser.',
-    duelist:'Untouchable fencer — crits and dodges.',swordmaster:'Blade-dance incarnate.',assassin:'Death from the shadows (Lethality).',
+    duelist:'Untouchable fencer — crits and dodges.',swordmaster:'Blade-dance incarnate.',assassin:'Death from the shadows'+(SKILLS_ENABLED?' (Lethality)':'')+'.',
     warrior:'Axes and bows, overwhelming might.',berserker:'Pure fury, brutal criticals.',sentinel:'Peerless spearman of the line.',
     general:'A living fortress.',marshal:'The anvil itself — nothing gets through.',paladin:'Noble cavalry, sword/lance/axe.',
     dragoon:'Lightning cavalry strikes.',bow_knight:'Mounted archery and mobility.',sage:'Master of anima and staves.',
@@ -4961,7 +5092,7 @@ BA.drawFx=function(){
    Anything missing falls back to the built-in generated art. To keep the game single-file,
    you may instead paste data-URIs into ASSET_DATA below (key = the same relative path). */
 const ASSET_DATA={};   // e.g. 'tokens/lyra.png':'data:image/png;base64,....'
-const ASSET_VER=35;  // bump when assets/ files are overwritten, to defeat the browser cache
+const ASSET_VER=41;  // bump when assets/ files are overwritten, to defeat the browser cache
 const ASSETS=(()=>{
   const cache={};
   const url=rel=>ASSET_DATA[rel]||('assets/'+rel+'?v='+ASSET_VER);
@@ -4985,14 +5116,15 @@ function terrainImg(ch){ const n=TERRAIN_TILE[ch]; return n?ASSETS.img('terrain/
 /* animated walk sheets: assets/walk/<id>.png — grid layout + facing rows registered here */
 const SHEETS={ lyra:{cols:6,rows:4,map:{down:0,up:1,left:2,right:2},mirror:{right:1}},
                lyra_promoted:{cols:6,rows:4,map:{down:0,up:1,left:2,right:2},mirror:{right:1}},   // Great Lord map sprite
-               kael:{cols:3,rows:4,map:{down:0,up:1,left:2,right:3},seq:[1,0,2,0]},
-               garrett:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},
-               tobin:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},
-               elwyn:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},
-               senna:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},
-               mira:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},
-               brigand:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},  // enemy CLASS sheet
-               garrok:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]},  // Ch.1 boss map sprite
+               garrett_promoted:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0],scale:1.12},   // General map sprite (rendered 12% larger)
+               kael:{cols:3,rows:4,map:{down:0,up:1,left:2,right:3},seq:[1,0,2,0]},   // original model (restored per player)
+               garrett:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0],scale:1.06},   // veteran bulk
+               tobin:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0],scale:0.96},   // young mage
+               elwyn:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0],scale:0.96},  // slight healer
+               senna:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0],scale:0.95},  // lithe scout
+               mira:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0],scale:0.98},
+               brigand:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0],scale:1.05},  // enemy CLASS sheet — stocky
+               garrok:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0],scale:1.10},  // Ch.1 boss map sprite — hulking
                archer:{cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},seq:[1,0,2,0]} };  // enemy CLASS sheet (Senna's own wins for her)
 const SPRITE_H=48;   // on-map height for user PNG sprites; assets are pre-downscaled to this (1:1 crisp draw)
 function sheetFor(u){ const pid=promoBase(u);   // promoted art wins, then character, then per-class (generic enemies)
@@ -5001,6 +5133,25 @@ function sheetFor(u){ const pid=promoBase(u);   // promoted art wins, then chara
           :(SHEETS[u.cls]?u.cls:null);
   if(!id) return null;
   const im=ASSETS.img('walk/'+id+'.png'); return im?{im,meta:SHEETS[id]}:null; }
+/* idle-pose sheets: assets/idle/<id>.png — subtle stand variants plus a distinct hover pose.
+   rows: 0 = facing camera, 1 = back, (2 = side where the art has one). `calm` indices cycle
+   slowly while at rest; `hover` shows while the battle cursor sits on the unit.
+   Art is pre-normalized to each walk sprite's body scale (drawn 1:1, feet on the same baseline). */
+const IDLES={   // baked: the walk-sheet scale the art was normalized against at build time
+  garrett:          {cols:3,rows:2,map:{down:0,up:1},calm:[0,1],hover:2},
+  garrett_promoted: {cols:3,rows:3,map:{down:0,up:1,left:2,right:2},mirror:{right:1},calm:[0,1],hover:2,baked:1.12},
+  lyra:             {cols:6,rows:2,map:{down:0,up:1},calm:[0,1,4,5],hover:2},
+  brigand:          {cols:3,rows:2,map:{down:0,up:1},calm:[0,1],hover:2},
+  archer:           {cols:3,rows:2,map:{down:0,up:1},calm:[0,1],hover:2},
+};
+function idleFor(u){ const pid=promoBase(u);   // promoted art wins, then character, then per-class
+  const id=(pid&&IDLES[pid]&&ASSETS.has('idle/'+pid+'.png'))?pid
+          :(u.templateId&&IDLES[u.templateId]&&ASSETS.has('idle/'+u.templateId+'.png'))?u.templateId
+          :(IDLES[u.cls]&&ASSETS.has('idle/'+u.cls+'.png'))?u.cls:null;
+  if(!id) return null;
+  // class idles are for generic enemies — named characters with their own walk art keep it
+  if(id===u.cls && u.templateId && SHEETS[u.templateId]) return null;
+  const im=ASSETS.img('idle/'+id+'.png'); return im?{im,meta:IDLES[id]}:null; }
 /* kick off every plausible user-art load at boot so first showings never fall back */
 function preloadUserArt(){
   const chars=[...Object.keys(ROSTER),...Object.keys(PORTS)];
@@ -5008,10 +5159,13 @@ function preloadUserArt(){
   Object.keys(CLASSES).forEach(id=>{ ASSETS.img('icons/'+id+'.png'); ASSETS.img('battle/'+id+'.png'); ASSETS.img('classicons/'+id+'.png'); });
   Object.keys(SHEETS).forEach(id=>ASSETS.img('walk/'+id+'.png'));
   Object.values(TERRAIN_TILE).forEach(n=>ASSETS.img('terrain/'+n+'.png'));   // terrain tiles
+  if(typeof CHAPTERS!=='undefined') CHAPTERS.forEach(c=>ASSETS.img('maps/'+c.id+'.png'));   // painted full-map overlays
   const chars2=[...Object.keys(ROSTER),...Object.keys(PORTS)];
-  chars2.forEach(id=>ASSETS.img('battle/'+id+'.png'));   // per-character battle standees
+  chars2.forEach(id=>{ ASSETS.img('battle/'+id+'.png'); ASSETS.img('battle/'+id+'_crit.png'); ASSETS.img('battle/'+id+'_promoted_crit.png'); });   // per-character battle standees (+crit variants)
   Object.keys(ROSTER).forEach(id=>{ ASSETS.img('walk/'+id+'_promoted.png'); ASSETS.img('battle/'+id+'_promoted.png'); ASSETS.img('portraits/'+id+'_promoted.png'); ASSETS.img('tokens/'+id+'_promoted.png'); });   // promoted-tier art
   Object.keys(WEAPONS).forEach(id=>ASSETS.img('weapons/'+id+'.png'));   // swappable battle weapons
+  ['bg_field','bg_bridge','bg_water','bg_castle'].forEach(n=>ASSETS.img('battle/'+n+'.png'));   // painted battle backdrops
+  Object.keys(IDLES).forEach(id=>ASSETS.img('idle/'+id+'.png'));   // idle-pose sheets
 }
 /* ==== animated battle-scene standees: user PNG driven by the strike choreography ==== */
 // Per-character battle-art tuning. flip: mirror the art to face the enemy. The player/attacker
@@ -5020,8 +5174,12 @@ function preloadUserArt(){
 // Set flip:true only if the art is authored facing LEFT.
 const BATTLE_META={
   lyra:   {cols:9, frames:{idle:0,windup:3,swing:4,hit:6}, flip:false},
-  lyra_promoted:{cols:10, frames:{idle:0,windup:4,swing:7,hit:8}, flip:false},   // Great Lord — crisp strip (slash arc 7, spark 8)
-  garrett_promoted:{cols:12, frames:{idle:0,windup:4,swing:6,hit:7}, flip:false},   // General — lance thrust (spark on 7)
+  lyra_promoted:{cols:9, frames:{idle:0,windup:2,swing:4,hit:6}, flip:false},   // Great Lord — black-bg strip (overhead 2, strike 4, starburst 6)
+  lyra_promoted_crit:{cols:10, frames:{idle:0,windup:2,swing:5,hit:6}, flip:false},   // Great Lord CRIT — black-bg strip: overhead 2, golden arc 5, starburst-on-body 6
+  lyra_crit:{cols:10, frames:{idle:0,windup:2,swing:3,hit:7}, flip:false},              // Lord CRIT — quickdraw dash-through, spark thrust
+  garrett_crit:{cols:11, frames:{idle:0,windup:3,swing:6,hit:7}, flip:false},           // Knight CRIT — braced thrust, body+starburst on impact
+  garrett_promoted_crit:{cols:11, frames:{idle:0,windup:3,swing:5,hit:6}, flip:false},  // General CRIT — coil 3, streak-dash 5, starburst-on-tip 6 (black-bg regen, full body)
+  garrett_promoted:{cols:11, frames:{idle:0,windup:4,swing:5,hit:6}, flip:false},   // General — coil 4, mid-thrust 5, full extension 6 (checker-bg regen, full body)
   garrett:{cols:9, frames:{idle:0,windup:2,swing:3,hit:7}, flip:false},   // spear thrust
   kael:   {cols:9, frames:{idle:0,windup:3,swing:5,hit:6}, flip:false},   // overhead sword slash
   senna:  {cols:9, frames:{idle:0,windup:4,swing:6,hit:6}, flip:false},   // bow draw-and-loose
@@ -5053,9 +5211,17 @@ Object.assign(BA,{
     else fi=(F.hit!=null?F.hit:F.swing||0);                 // follow-through
     return Math.min(cols-1, Math.max(0, fi|0));
   },
+  standeeIdFor(f){   // resolved battle-sheet id: promoted → character → class, with a _crit variant during crit strikes
+    const pid=promoBase(f.unit);
+    let id=(pid&&BATTLE_META[pid]&&ASSETS.has('battle/'+pid+'.png'))?pid
+      :(f.unit.templateId&&ASSETS.has('battle/'+f.unit.templateId+'.png'))?f.unit.templateId
+      :(ASSETS.has('battle/'+f.unit.cls+'.png'))?f.unit.cls:null;
+    if(id&&f._critAnim){ const cid=id+'_crit'; if(BATTLE_META[cid]&&ASSETS.has('battle/'+cid+'.png')) id=cid; }
+    return id;
+  },
   drawStandee(f, im, sprite){
-    const _pid=promoBase(f.unit);
-    const meta=((_pid&&BATTLE_META[_pid]&&ASSETS.has('battle/'+_pid+'.png'))?BATTLE_META[_pid]:null)||BATTLE_META[f.unit.templateId]||BATTLE_META[f.unit.cls]||{};   // promoted → character → per-class
+    const _sid=this.standeeIdFor(f);
+    const meta=(_sid&&BATTLE_META[_sid])||BATTLE_META[f.unit.templateId]||BATTLE_META[f.unit.cls]||{};   // promoted → character → per-class
     const cols=meta.cols||1, fw=im.width/cols, ih=im.height;
     const sh=120, sw=sh*fw/ih;
     const F=meta.frames||{idle:0,windup:1,swing:2,hit:3};
@@ -5112,9 +5278,15 @@ function classIconHTML(cls,px){
 (function(){
 const _du=R.drawUnit;
 R.drawUnit=function(u){
-  let im=charTokenImg(u), fx0=0,fy0=0,fw1=0,fh1=0, mirror=false;
+  let im=charTokenImg(u), fx0=0,fy0=0,fw1=0,fh1=0, mirror=false, idle1=false;
   const shx=sheetFor(u);
-  if(shx){ const m=shx.meta, fw=shx.im.width/m.cols, fh=shx.im.height/m.rows;
+  const idl=(!u._anim && typeof idleFor==='function')?idleFor(u):null;
+  if(idl){ const m=idl.meta, fw=idl.im.width/m.cols, fh=idl.im.height/m.rows;
+    const face='down', row=m.map.down||0;   // idle units always face the camera (per player)
+    const hovered=(typeof B!=='undefined'&&B&&!B.hideCursor&&B.cursor&&B.cursor.x===u.x&&B.cursor.y===u.y&&B.state!=='animating');
+    const fi=hovered?m.hover:m.calm[Math.floor(R.t/950+(u.uid||0)*0.83)%m.calm.length];
+    im=idl.im; fx0=fi*fw; fy0=row*fh; fw1=fw; fh1=fh; mirror=!!(m.mirror&&m.mirror[face]); idle1=true; }
+  else if(shx){ const m=shx.meta, fw=shx.im.width/m.cols, fh=shx.im.height/m.rows;
     const face=(u._anim&&u._face)||'down', row=m.map[face]??0;
     const fi=u._anim? (m.seq? m.seq[Math.floor(R.t/130)%m.seq.length] : Math.floor(R.t/110)%m.cols) : 0;
     im=shx.im; fx0=fi*fw; fy0=row*fh; fw1=fw; fh1=fh; mirror=!!(m.mirror&&m.mirror[face]); }
@@ -5125,7 +5297,9 @@ R.drawUnit=function(u){
   ctx.save(); ctx.globalAlpha=u._fade!=null?u._fade:1;
   ctx.fillStyle='rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(cx,cy+TS*0.30,TS*0.30,TS*0.13,0,0,6.28); ctx.fill();
   const iw=fw1||im.width, ih=fh1||im.height;
-  const h=SPRITE_H, w=Math.round(h*iw/ih), dx=Math.round(cx-w/2), dy=Math.round(cy+TS*0.34-h);
+  const _sc=(shx&&shx.meta&&shx.meta.scale)||1;   // per-sheet size tweak (e.g. bulky Generals)
+  const _ik=idle1?(_sc/((idl.meta.baked)||1)):1;   // idle art is pre-scaled; only re-scale if the walk scale moved
+  const h=idle1?Math.round(fh1*_ik):Math.round(SPRITE_H*_sc), w=idle1?Math.round(fw1*_ik):Math.round(h*iw/ih), dx=Math.round(cx-w/2), dy=Math.round(cy+TS*0.34-h);
   if(acted) ctx.filter='grayscale(1) brightness(.75)';
   ctx.imageSmoothingEnabled=false;   // assets are pre-downscaled to SPRITE_H → draw 1:1 crisp, no blur
   if(mirror){ ctx.save(); ctx.translate(cx,0); ctx.scale(-1,1); ctx.translate(-cx,0); }
